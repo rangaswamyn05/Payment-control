@@ -73,5 +73,15 @@ eq('phone number shown on the screenshot is read', [parseUpi('WhatsApp\n+91 9876
   eq('sample invoice: heading, label, columns and footer read', [st.title, /bill to/i.test(st.billTo), st.columns.length >= 5, st.footer.length, st.taxInvoice], ['TAX INVOICE', true, true, 2, true]);
   eq('sample invoice: fields we do not collect are listed', [st.missing.includes('HSN or SAC code'), st.missing.includes('Place of supply'), st.missing.includes('CGST and SGST (or IGST) split')], [true, true, true]);
 }
+{
+  const id = t => parseUpi(t).txnId;
+  eq('txn id: RRN label', id('Payment successful ₹1,200 26 Nov 2026\nRRN 633012345678'), '633012345678');
+  eq('txn id: Order ID label', id('Order ID: 20261127123456789012 Paid ₹300'), '20261127123456789012');
+  eq('txn id: UTR No', id('Paytm Paid Successfully ₹2,000 UTR No: 619876543210'), '619876543210');
+  eq('txn id: bare spaced 12 digits', id('Sent ₹700 to Asha 26 Nov 2026 11:02 AM\n 6330 1234 5678'), '633012345678');
+  eq('txn id: PhonePe T-number', id('Transaction successful 700 T2611271102345678901234'), 'T2611271102345678901234');
+  eq('txn id: Bank reference no', id('Bank reference no. HDFC2611270012'), 'HDFC2611270012');
+  eq('txn id: UPI transaction ID', id('Google transaction ID CICAgOD1vYbJ3QE\nUPI transaction ID 633099887766'), '633099887766');
+}
 console.log(bad ? bad + ' FAILED' : 'ALL PARSER TESTS PASSED');
 process.exit(bad ? 1 : 0);

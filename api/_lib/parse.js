@@ -139,10 +139,12 @@ function parseUpi(raw) {
 
   // Transaction / reference id (needs a digit so words such as "Completed" are not taken)
   const idRes = [
+    /\bUPI\s*(?:Transaction|Txn)\s*(?:ID|No\.?)\s*[:\-]?\s*(\d{10,16})(?!\d)/i,
     /(?:UPI\s*)?(?:Transaction|Txn|Trans\.?|\bTr\.?)\s*(?:ID|No\.?|Ref(?:erence)?(?:\s*(?:No\.?|ID))?)\s*[:\-]?\s*([A-Za-z0-9]{8,25})/i,
     /\bUTR\s*(?:No\.?|Number)?\s*[:\-]?\s*([A-Za-z0-9]{8,25})/i,
     /UPI\s*Ref(?:erence)?(?:\s*(?:No\.?|ID|Number))?\s*[:\-]?\s*([A-Za-z0-9]{8,25})/i,
     /\bRef(?:erence)?[.,]?\s*(?:No\.?|ID|Number)\s*[:\-]?\s*([A-Za-z0-9]{8,25})/i,
+    /\b(?:RRN|Order\s*ID|Receipt\s*(?:No\.?|ID)|Payment\s*(?:ID|Ref(?:erence)?)|Bank\s*Ref(?:erence)?(?:\s*(?:No\.?|ID))?|Txn\s*Ref(?:erence)?(?:\s*No\.?)?|Transfer\s*(?:ID|Ref(?:erence)?))\s*[:\-]?\s*([A-Za-z0-9]{8,25})/i,
   ];
   { const sp = /\bRef(?:erence)?[.,]?\s*(?:No\.?|ID|Number)\s*[:\-]?\s*(\d{3,6}(?:\s\d{3,6}){1,4})(?!\d)/i.exec(flat); if (sp && sp[1].replace(/\s/g, '').length >= 10) out.txnId = sp[1].replace(/\s/g, ''); }
   for (const re of idRes) {
@@ -150,6 +152,14 @@ function parseUpi(raw) {
     const g = new RegExp(re.source, 'gi'); let m;
     while ((m = g.exec(flat))) { if (/\d/.test(m[1])) { out.txnId = m[1]; break; } }
     if (out.txnId) break;
+  }
+
+  // No label found (some apps print the number with no caption): a PhonePe-style T-number, or a lone 12-digit UPI reference (spaces between groups are fine)
+  if (!out.txnId) { const t = /(?<![A-Za-z0-9])T\d{18,24}(?!\d)/.exec(flat); if (t) out.txnId = t[0]; }
+  if (!out.txnId) {
+    const nums = [...flat.matchAll(/(?<!\d)(\d{4}\s?\d{4}\s?\d{4})(?!\d)/g)].map(m => m[1].replace(/\s/g, ''))
+      .filter(d => !/^20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/.test(d) && !(out.amount && d.replace(/^0+/, '') === String(out.amount).replace(/\D/g, '')));
+    if (nums.length === 1) out.txnId = nums[0];
   }
 
   // Bank remark line: UPI/NAME/BANK/123456789012/...
