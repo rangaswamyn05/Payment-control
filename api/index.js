@@ -262,13 +262,14 @@ async function addPayment(me, order, body, opts = {}) {
   const refNo = String(body.refNo || '').trim().slice(0, 40);
   const isMgr = RANK[me.role] >= RANK.manager;
   if (mode !== 'cash') {
-    if (!txnId) throw new HttpErr(400, (mode === 'cheque' ? 'No cheque number. Add a photo that shows the cheque number, or type it in.' : mode === 'card' ? 'No payment ID. Add the receipt screenshot that shows the payment ID, or type it in.' : 'No transaction ID found. Add a screenshot that shows the transaction ID, or type it in.'), { needTxn: true });
+    if (!txnId && !(refNo && mode !== 'cheque' && mode !== 'card')) throw new HttpErr(400, (mode === 'cheque' ? 'No cheque number. Add a photo that shows the cheque number, or type it in.' : mode === 'card' ? 'No payment ID. Add the receipt screenshot that shows the payment ID, or type it in.' : 'Enter the Transaction ID or the Reference number (one of the two is needed). Add a screenshot that shows it, or type it in.'), { needTxn: true });
     if (!body.imageId && !isMgr) throw new HttpErr(400, 'Attach the payment screenshot');
   }
   if (body.imageId && !(await db.get('images', body.imageId))) throw new HttpErr(400, 'Screenshot not found, please attach it again');
   const all = (await db.all('payments')).filter(p => p.status !== 'rejected');
-  if (txnId && mode !== 'cash') {
-    const d = all.find(p => p.txnId && lc(p.txnId) === lc(txnId));
+  if ((txnId || refNo) && mode !== 'cash') {
+    const ids = [txnId, refNo].filter(Boolean).map(lc);
+    const d = all.find(p => [p.txnId, p.refNo].some(x => x && ids.includes(lc(x))));
     if (d) throw new HttpErr(409, `This payment is already recorded (order ${d.orderCode}).`, { duplicate: true });
   }
   const mineP = all.filter(p => p.orderCode === order.code);
