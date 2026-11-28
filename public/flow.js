@@ -369,7 +369,7 @@ async function viewReview() {
   <div class="grid2">${sec('Waiting for the owner', waitOwner.length, owner ? 'Cash, entries over the limit and entries by managers.' : 'Cash, entries over the limit and entries by managers. Only the owner can approve these.', waitOwner.map(line).join(''))}
   ${sec('Changes to outstanding', requests.length, 'Requests to close an order, change its total, or approve a payment plan that does not match.', requests.map(reqRow).join(''))}</div>
   <div class="grid2" style="margin-top:16px">${sec('Flagged', flags.length, 'Possible duplicates and payments above the order total.', flags.map(line).join(''))}
-  ${sec('Validation pending', wait.length, `Best way to clear these: <a href="#/statement" style="color:var(--acc);font-weight:600">drop a bank statement</a>. These are not wrong, just not checked yet.`, wait.map(line).join(''))}</div>` };
+  ${sec('Validation pending', wait.length, `<a class="btn s p" href="#/statement" style="margin-right:10px">⬆ Upload statement</a> Best way to clear these: upload a bank statement. These are not wrong, just not checked yet.`, wait.map(line).join(''))}</div>` };
 }
 function payActions(p) {
   const owner = S.user.role === 'owner', a = [];
