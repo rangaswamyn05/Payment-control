@@ -216,7 +216,7 @@ function stDate(s) {
   if (/^\d{5}(\.\d+)?$/.test(s) && +s > 40000 && +s < 70000) { const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 86400000); return dt.toISOString().slice(0, 10); }
   return '';
 }
-const stNum = s => { const n = Number(String(s || '').replace(/[,₹\s]|Cr|Dr|INR/gi, '').replace(/^\((.*)\)$/, '-$1')); return isFinite(n) ? n : 0; };
+const stNum = s => { s = String(s || '').trim(); if (/^[\d.]+,\d{2}$/.test(s) && /\.\d{3}/.test(s) || /^\d+,\d{2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); const n = Number(String(s || '').replace(/\((cr|dr)\)/gi, '').replace(/[,₹\s]|Cr|Dr|INR/gi, '').replace(/^\((.*)\)$/, '-$1')); return isFinite(n) ? n : 0; };
 function guessCols(head) {
   const find = (re, not) => head.findIndex(h => re.test(h) && !(not && not.test(h)));
   const typeRe = /cr\s*\/\s*dr|dr\s*\/\s*cr|credit\s*\/\s*debit|debit\s*\/\s*credit|^\s*(dr|cr|txn|transaction)?\s*type\s*$/i;
@@ -239,7 +239,7 @@ async function viewStatement() {
       DROP.cur = f => load(f);
       async function load(f) {
         const txt = await f.text(); S.stHead = txt.split(/\r?\n/).slice(0, 25).join('\n'); const rows = parseCSV(txt);
-        let hi = rows.findIndex(r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received/i.test(c)));
+        let hi = rows.findIndex(r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received|money\s*in|paid\s*in/i.test(c)));
         if (hi < 0) { body.innerHTML = '<div class="note bad" style="margin-top:14px">Could not find the column headings. The file needs a Date column and a Credit (or Amount) column.</div>'; return; }
         const head = rows[hi].map(x => x.trim()), data = rows.slice(hi + 1); S.st = { head, data, cols: guessCols(head) };
         const sel = (k, label, req) => `<div class="field" style="flex:1 1 180px"><label for="c_${k}">${label}${req ? '' : ' <span class="opt">(optional)</span>'}</label><select id="c_${k}" class="in" data-col="${k}"><option value="-1">None</option>${head.map((h, i) => `<option value="${i}" ${S.st.cols[k] === i ? 'selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select></div>`;

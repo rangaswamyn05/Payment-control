@@ -152,6 +152,11 @@ fs.mkdirSync('/tmp/pcshots', { recursive: true });
   ok('clear asks to download the report first', /Download the report first/.test(await pg.textContent('.toast')));
   await pg.goto(base + '/#/audit'); await pg.waitForSelector('.tr:not(.h)');
   ok('audit log shows entries', (await pg.locator('.tr:not(.h)').count()) > 5);
+  { const F = { hdfc: 'Statement\nDate,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance\n26/11/26,UPI-A,0001,26/11/26,,"5,000.00","1,05,000.00"\n26/11/26,POS,0002,26/11/26,"1,200.00",,"1,03,800.00"\n27/11/26,UPI-B,0003,27/11/26,,"2,500.00","1,06,300.00"\n',
+      kotak: 'Date,Narration,Chq/Ref No,Withdrawal(Dr)/Deposit(Cr),Balance\n26-11-2026,UPI,1,5000.00(Cr),105000.00(Cr)\n26-11-2026,ATM,2,1200.00(Dr),103800.00(Cr)\n27-11-2026,UPI,3,2500.00(Cr),106300.00(Cr)\n',
+      single: 'Date,Description,Reference,Amount,Dr/Cr,Balance\n26-Nov-2026,UPI 1,1,5000.00,CR,105000.00\n26-Nov-2026,ATM,2,1200.00,DR,103800.00\n27-Nov-2026,UPI 3,3,2500.00,CR,106300.00\n',
+      semi: 'Date;Description;Reference;Debit;Credit;Balance\n2026-11-26;UPI 1;1;;5.000,00;105000\n2026-11-26;ATM;2;1200;;103800\n2026-11-27;UPI 3;3;;2500;106300\n' };
+    for (const [k, txt] of Object.entries(F)) { await pg.goto(base + '/#/statement'); await pg.waitForSelector('#sf'); await pg.setInputFiles('#sf input', { name: k + '.csv', mimeType: 'text/csv', buffer: Buffer.from(txt) }); await pg.waitForSelector('text=Found 2 credits'); ok('bank CSV layout "' + k + '" is read with no manual column picking: 2 credits, 7,500', /totalling ₹7,500/.test(await pg.textContent('main'))); } }
   await pg.goto(base + '/#/builder'); await pg.waitForSelector('h1:has-text("Builder")');
   ok('builder page shows all businesses, the reader numbers and feedback', /How the reader is doing/.test(await pg.textContent('main')) && /All feedback/.test(await pg.textContent('main')));
   await pg.screenshot({ path: '/tmp/pcshots/builder.png' });
