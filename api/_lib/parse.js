@@ -164,6 +164,16 @@ function parseUpi(raw) {
     if (pick) out.txnId = pick;
   }
 
+  // Reference number, read on its own (UTR, RRN, UPI Ref, Ref No, Bank reference) so it is kept next to the transaction ID
+  {
+    const refRes = [
+      /\b(?:UPI\s*)?(?:Ref(?:erence)?\.?\s*(?:No\.?|ID|Number)?|UTR(?:\s*(?:No\.?|Number))?|RRN|Bank\s*Ref(?:erence)?(?:\s*(?:No\.?|ID))?|Txn\s*Ref(?:erence)?(?:\s*No\.?)?|Transaction\s*Ref(?:erence)?(?:\s*(?:No\.?|ID))?)\s*[:\-]?\s*(\d{3,6}(?:\s\d{3,6}){1,4}|[A-Za-z0-9]{8,25})/gi,
+    ];
+    for (const re of refRes) { let m; while ((m = re.exec(flat))) { const v = m[1].replace(/\s/g, ''); if (/\d/.test(v) && v.length >= 8) { out.refNo = v; break; } } }
+    if (!out.refNo) { const rr = /UPI\s*\/\s*[^\/]+?\s*\/\s*[A-Za-z]{3,8}\s*\/\s*(\d{8,})/i.exec(flat); if (rr) out.refNo = rr[1]; }
+    if (out.refNo && !out.txnId) out.txnId = out.refNo;
+  }
+
   // Bank remark line: UPI/NAME/BANK/123456789012/...
   const rem = /UPI\s*\/\s*([^\/]+?)\s*\/\s*([A-Za-z]{3,8})\s*\/\s*(\d{8,})/i.exec(flat.replace(/\bRemarks?\b\s*:?/gi, ' '));
   if (rem) { out.payer = rem[1].trim(); if (!out.txnId) out.txnId = rem[3]; }

@@ -28,17 +28,19 @@ window.addEventListener('hashchange', () => { DROP.cur = null; });
 // ---------- the payment capture block (used by New order and Add payment) ----------
 function newPay() {
   const t = new Date(), p = n => String(n).padStart(2, '0');
-  return { mode: 'upi', imageId: '', preview: '', amount: '', date: '', today: `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}`, time: '', txnId: '', payer: '', payee: '', ocr: '', ocrMsg: '', busy: false };
+  return { mode: 'upi', imageId: '', preview: '', amount: '', date: '', today: `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}`, time: '', txnId: '', refNo: '', payer: '', payee: '', ocr: '', ocrMsg: '', busy: false };
 }
 function payFields(P) {
   const cash = P.mode === 'cash';
   return `<div class="seg" role="group" aria-label="Payment mode" style="margin-bottom:14px">${['upi', 'transfer', 'cheque', 'cash', 'card'].map(m => `<button type="button" class="${P.mode === m ? 'on' : ''}" data-pmode="${m}">${m === 'upi' ? 'UPI' : m === 'transfer' ? 'Bank transfer' : m === 'cheque' ? 'Cheque' : m === 'card' ? 'Card / Razorpay' : 'Cash'}</button>`).join('')}</div>
   ${cash ? '<div class="note warn" style="margin-bottom:14px">Cash is approved by the owner before it counts as confirmed.</div>' : `${P.preview ? `<div class="card" style="padding:12px;display:flex;gap:12px;align-items:center;margin-bottom:14px"><img class="thumb" alt="Your screenshot" src="${P.preview}"><div style="flex:1"><b>${P.busy ? 'Reading the screenshot…' : 'Screenshot added'}</b><div class="muted" style="font-size:13px">${esc(P.ocrMsg || '')}</div></div><button type="button" class="btn s" data-pclear>Replace</button></div>${P.rawText ? `<details class="muted" style="font-size:12px;margin:-6px 0 12px"><summary>What the reader saw</summary><pre style="white-space:pre-wrap;margin:6px 0 0">${esc(P.rawText)}</pre></details>` : ''}` : dropZone('pz', 'Drop the payment screenshot here')}<div class="muted" style="font-size:13px;margin-top:6px">Upload the screenshot from your payment app, not a photo of the screen.</div>`}
   ${cash || (P.preview && !P.busy) ? `<div class="two field"><div><label for="p_a">Amount (₹)</label><input id="p_a" class="in" data-p="amount" inputmode="decimal" value="${esc(P.amount)}"></div>${cash ? '' : `<div><label for="p_r">${P.mode === 'cheque' ? 'Cheque number' : P.mode === 'card' ? 'Payment ID' : 'Transaction ID'} <span class="opt">(required)</span></label><input id="p_r" class="in" data-p="txnId" value="${esc(P.txnId)}" autocomplete="off" style="${String(P.txnId).trim() ? '' : 'border:2px solid #C62828;background:#FFF5F5'}"></div>`}</div>
-  <div class="field"><label for="p_d">Payment date ${P.date ? '<span class="opt">(read from the screenshot)</span>' : '<span class="opt">(today, change it if the payment was earlier)</span>'}</label><input id="p_d" type="date" class="in" data-p="date" value="${esc(P.date || P.today)}" max="${esc(P.today)}"></div>` : ''}`;
+  ${cash || P.mode === 'cheque' || P.mode === 'card' ? '' : `<div class="field"><label for="p_rf">Reference number <span class="opt">(UTR / RRN / Ref no. if the screenshot shows one)</span></label><input id="p_rf" class="in" data-p="refNo" value="${esc(P.refNo || '')}" autocomplete="off"></div>`}
+  <div class="field"><label for="p_d">Payment date ${P.date ? '<span class="opt">(read from the screenshot)</span>' : '<span class="opt">(today, change it if the payment was earlier)</span>'}</label><input id="p_d" type="date" class="in" data-p="date" value="${esc(P.date || P.today)}" max="${esc(P.today)}"></div>
+  <div class="field"><label for="p_t">Time <span class="opt">(${P.time ? 'read from the screenshot' : 'if shown on the screenshot'})</span></label><input id="p_t" type="time" class="in" data-p="time" value="${esc(P.time || '')}"></div>` : ''}`;
 }
 function wirePay(P, redraw) {
-  document.querySelectorAll('[data-p]').forEach(el => el.addEventListener('input', () => { P[el.dataset.p] = el.value; if (el.dataset.p === 'amount') P.amtOk = true; if (el.dataset.p === 'date') P.time = ''; if (el.dataset.p === 'txnId') { el.style.border = el.value.trim() ? '' : '2px solid #C62828'; el.style.background = el.value.trim() ? '' : '#FFF5F5'; } }));
+  document.querySelectorAll('[data-p]').forEach(el => el.addEventListener('input', () => { P[el.dataset.p] = el.value; if (el.dataset.p === 'amount') P.amtOk = true; if (el.dataset.p === 'txnId') { el.style.border = el.value.trim() ? '' : '2px solid #C62828'; el.style.background = el.value.trim() ? '' : '#FFF5F5'; } }));
   document.querySelectorAll('[data-amt]').forEach(b => b.addEventListener('click', () => { P.amount = b.dataset.amt; P.amtOk = true; redraw(); }));
   document.querySelectorAll('[data-pmode]').forEach(b => b.addEventListener('click', () => { P.mode = b.dataset.pmode; redraw(); }));
   const c = document.querySelector('[data-pclear]'); if (c) c.addEventListener('click', () => { P.imageId = ''; P.preview = ''; P.ocrMsg = ''; P.amtAlts = []; P.amtOk = false; redraw(); });
@@ -95,10 +97,10 @@ async function readShot(P, file, redraw) {
       { const st = String(p.amount || ''), alt = p.altAmount || (r.source === 'browser' && st.length > 1 && st[0] === '2' && Number(st.slice(1)) > 0 ? Number(st.slice(1)) : 0);
         P.amtAlts = (p.amountUnsure || r.source === 'browser') && p.amount ? [...new Set([p.amount, alt].filter(Boolean))] : []; P.amtOk = false; P.rawText = r.rawText || ''; }
       if (p.date) { P.date = p.date; P.time = p.time || ''; }
-      if (p.txnId) P.txnId = p.txnId;
+      if (p.txnId) P.txnId = p.txnId; if (p.refNo) P.refNo = p.refNo;
       if (p.payer) P.payer = p.payer; if (p.payee) P.payee = p.payee;
       if (p.mode === 'transfer' && P.mode === 'upi') P.mode = 'transfer';
-      P.ocr = p.confidence; P.readMs = Date.now() - t0r; P.read = { amount: String(P.amount || ''), date: String(P.date || ''), txnId: String(P.txnId || ''), payer: String(P.payer || ''), payee: String(P.payee || '') }; P.amtConfirm = !!(P.amtAlts && P.amtAlts.length);
+      P.ocr = p.confidence; P.readMs = Date.now() - t0r; P.read = { amount: String(P.amount || ''), date: String(P.date || ''), txnId: String(P.txnId || ''), refNo: String(P.refNo || ''), time: String(P.time || ''), payer: String(P.payer || ''), payee: String(P.payee || '') }; P.amtConfirm = !!(P.amtAlts && P.amtAlts.length);
       if (P.onRead) P.onRead(p);
       P.ocrMsg = !p.amount && !p.txnId && P.mode !== 'cash' ? 'We could not find a payment in this image. Please upload the screenshot from your payment app, or type the details yourself.' : !p.txnId && P.mode !== 'cash' ? 'No transaction ID on this screenshot. Without it this cannot be saved. In GPay or PhonePe open the payment details (View details) and screenshot that, or type the ID.' : p.confidence === 'low' ? 'We could only read a little. Please check every field.' : 'We read these details. Please check them.';
     }
@@ -112,7 +114,7 @@ function payCheck(P) {
   if (P.mode !== 'cash' && !String(P.txnId).trim()) return (P.mode === 'cheque' ? 'No cheque number. Type it from the photo, or use a photo that shows it.' : P.mode === 'card' ? 'No payment ID. Type it from the receipt, or use a screenshot that shows it.' : 'No transaction ID. Type it from the screenshot, or use a screenshot that shows it.');
   return '';
 }
-const payBody = P => ({ mode: P.mode, amount: String(P.amount).replace(/,/g, ''), date: (P.date || P.today) + (P.date && P.time ? 'T' + P.time : ''), txnId: P.txnId, payer: P.payer, payee: P.payee, imageId: P.imageId, ocr: P.ocr, readMs: P.readMs || 0, amtConfirm: !!P.amtConfirm, edited: P.read ? ['amount', 'date', 'txnId', 'payer', 'payee'].filter(f => String(f === 'amount' ? String(P.amount).replace(/,/g, '') : P[f] || '').trim() !== String(P.read[f] || '').replace(/,/g, '').trim()) : [] });
+const payBody = P => ({ mode: P.mode, amount: String(P.amount).replace(/,/g, ''), date: (P.date || P.today) + (P.date && P.time ? 'T' + P.time : ''), txnId: P.txnId, refNo: P.refNo || '', payer: P.payer, payee: P.payee, imageId: P.imageId, ocr: P.ocr, readMs: P.readMs || 0, amtConfirm: !!P.amtConfirm, edited: P.read ? ['amount', 'date', 'time', 'txnId', 'refNo', 'payer', 'payee'].filter(f => String(f === 'amount' ? String(P.amount).replace(/,/g, '') : P[f] || '').trim() !== String(P.read[f] || '').replace(/,/g, '').trim()) : [] });
 
 // ---------- Add payment (sales) ----------
 function viewAdd() {
@@ -575,7 +577,7 @@ Object.assign(ACT, {
     const p = payments[0];
     const extras = (settings.customerFields || []).map(f => `<div class="field"><label>${esc(f.label)}</label><input class="in" data-rx="${f.key}" value="${esc((o.customerExtra || {})[f.key] || '')}"></div>`).join('');
     const { ov, close } = modal(`<h2>${esc(o.code)}</h2><p class="muted" style="margin:4px 0 12px">Created by ${esc(o.createdBy)}. Change anything that is wrong, then approve.</p>
-    ${p ? `<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">${p.imageId ? `<a href="${imgUrl(p.imageId)}" target="_blank" rel="noopener"><img class="thumb" src="${imgUrl(p.imageId)}" alt="Advance screenshot"></a>` : ''}<div>First advance <b>${inr(p.amount)}</b><div class="muted" style="font-size:13px">${esc(MODE[p.mode] || p.mode)} · ${esc(p.txnId || '')}</div></div></div>` : ''}
+    ${p ? `<div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">${p.imageId ? `<a href="${imgUrl(p.imageId)}" target="_blank" rel="noopener"><img class="thumb" src="${imgUrl(p.imageId)}" alt="Advance screenshot"></a>` : ''}<div>First advance <b>${inr(p.amount)}</b><div class="muted" style="font-size:13px">${esc(MODE[p.mode] || p.mode)} · ${esc(p.txnId || '')}${p.refNo && p.refNo !== p.txnId ? ' · Ref ' + esc(p.refNo) : ''}</div></div></div>` : ''}
     <div class="field"><label>Client name</label><input class="in" id="rc" value="${esc(o.customer)}"></div><div class="field"><label>Total order value (₹)</label><input class="in" id="rt" inputmode="decimal" value="${esc(o.total)}"></div>${extras}
     <div class="field"><label>Comment <span class="opt">(shown to sales if you change anything)</span></label><input class="in" id="rm2"></div><div class="err" id="rerr" style="min-height:18px"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" data-x="no">Cancel</button><button class="btn d" data-x="rej">Send back</button><button class="btn p" data-x="ok">Approve</button></div>`);

@@ -259,6 +259,7 @@ async function addPayment(me, order, body, opts = {}) {
   if (!date) throw new HttpErr(400, 'Enter the payment date');
   if (date === 'future') throw new HttpErr(400, 'That date is in the future');
   const txnId = String(body.txnId || '').trim().slice(0, 40);
+  const refNo = String(body.refNo || '').trim().slice(0, 40);
   const isMgr = RANK[me.role] >= RANK.manager;
   if (mode !== 'cash') {
     if (!txnId) throw new HttpErr(400, (mode === 'cheque' ? 'No cheque number. Add a photo that shows the cheque number, or type it in.' : mode === 'card' ? 'No payment ID. Add the receipt screenshot that shows the payment ID, or type it in.' : 'No transaction ID found. Add a screenshot that shows the transaction ID, or type it in.'), { needTxn: true });
@@ -292,11 +293,11 @@ async function addPayment(me, order, body, opts = {}) {
   const th = Number(settings.limits.collectionThreshold) || 0;
   if (th > 0 && already + amount > th) notices.push('Please talk to your manager or owner first. This entry is saved and flagged for them.');
   const p = await db.insert('payments', {
-    orderCode: order.code, mode, amount, date, txnId, seq, seqReason, payer: String(body.payer || '').trim().slice(0, 80), payee: String(body.payee || '').trim().slice(0, 80),
+    orderCode: order.code, mode, amount, date, txnId, refNo, seq, seqReason, payer: String(body.payer || '').trim().slice(0, 80), payee: String(body.payee || '').trim().slice(0, 80),
     imageId: body.imageId || '', note: String(body.note || '').slice(0, 200), status, reason, approval,
     createdBy: me.id, createdByName: me.name, ocr: body.ocr ? String(body.ocr).slice(0, 20) : '',
     readMs: Number(body.readMs) > 0 && Number(body.readMs) < 600000 ? Math.round(Number(body.readMs)) : 0,
-    edited: Array.isArray(body.edited) ? body.edited.filter(x => ['amount', 'date', 'txnId', 'payer', 'payee'].includes(x)).slice(0, 5) : [],
+    edited: Array.isArray(body.edited) ? body.edited.filter(x => ['amount', 'date', 'time', 'txnId', 'refNo', 'payer', 'payee'].includes(x)).slice(0, 7) : [],
     amtConfirm: body.amtConfirm === true,
     attention: notices.length > 0 && !notices[0].startsWith('This payment is above') ? true : !!(lim > 0 && amount > lim),
   });
@@ -1089,7 +1090,7 @@ async function route(req, res) {
     const inRange = p => p.date.slice(0, 10) >= from && p.date.slice(0, 10) <= to;
     const mins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
     const payTime = p => (p.date.length > 10 ? p.date.slice(11, 16) : '');
-    const refHit = (r, p) => !!p.txnId && (r.ref + ' ' + r.desc).toLowerCase().includes(p.txnId.toLowerCase());
+    const refHit = (r, p) => [p.txnId, p.refNo].some(x => x && (r.ref + ' ' + r.desc).toLowerCase().includes(String(x).toLowerCase()));
     const dateOk = (r, p) => Math.abs(day(r.date) - day(p.date)) <= 1;
     const timeOk = (r, p) => { const a = mins(r.time), c = mins(payTime(p)); return a === null || c === null || Math.abs(a - c) <= 30; };
     const sorted = [...pays].filter(inRange);
@@ -1149,7 +1150,7 @@ async function route(req, res) {
       screenshots: real.length, timed: timed.length, medianReadSec: Math.round(median(timed.map(p => p.readMs)) / 100) / 10,
       readsConfident: real.filter(p => p.ocr === 'high').length, readsLow: real.filter(p => p.ocr === 'low').length,
       editedPct: pct(real.filter(p => (p.edited || []).length).length, real.length), amountConfirmPct: pct(real.filter(p => p.amtConfirm).length, real.length),
-      fieldEdits: ['amount', 'date', 'txnId', 'payer', 'payee'].map(f => ({ field: f, n: real.filter(p => (p.edited || []).includes(f)).length })),
+      fieldEdits: ['amount', 'date', 'txnId', 'refNo', 'payer', 'payee'].map(f => ({ field: f, n: real.filter(p => (p.edited || []).includes(f)).length })),
       statementChecked: judged.length, statementMatched: judged.filter(p => p.verifyMethod === 'statement').length, statementMatchPct: pct(judged.filter(p => p.verifyMethod === 'statement').length, judged.length),
     };
     const fb = reqs.filter(r => r.kind === 'idea').reverse().map(r => ({ id: r.id, business: nameOf[orgOf(r)] || '(no name)', by: r.by, role: r.byRole || '', type: r.type, label: r.label || '', rating: r.rating || '', text: r.text, manualSteps: r.manualSteps || '', created: r.created, status: r.status }));

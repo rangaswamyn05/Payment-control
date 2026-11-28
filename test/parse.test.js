@@ -83,5 +83,12 @@ eq('phone number shown on the screenshot is read', [parseUpi('WhatsApp\n+91 9876
   eq('txn id: Bank reference no', id('Bank reference no. HDFC2611270012'), 'HDFC2611270012');
   eq('txn id: UPI transaction ID', id('Google transaction ID CICAgOD1vYbJ3QE\nUPI transaction ID 633099887766'), '633099887766');
 }
+{
+  const r = parseUpi('Payment successful ₹500\n26 Nov 2026, 10:15 AM\nUPI transaction ID\n633012345678\nUTR No: 411122223333\nPaid to Ravi');
+  eq('both numbers: transaction ID', r.txnId, '633012345678');
+  eq('both numbers: reference number', r.refNo, '411122223333');
+  eq('amount, date, time read', [r.amount, r.date, r.time], [500, '2026-11-26', '10:15']);
+  eq('only a reference: used for both', [parseUpi('Paid ₹300 Ref No: 733012345678').txnId, parseUpi('Paid ₹300 Ref No: 733012345678').refNo], ['733012345678', '733012345678']);
+}
 console.log(bad ? bad + ' FAILED' : 'ALL PARSER TESTS PASSED');
 process.exit(bad ? 1 : 0);
