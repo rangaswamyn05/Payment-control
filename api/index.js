@@ -320,6 +320,18 @@ async function afterApprove(me, o, settings) {
 }
 
 // An order closes by itself once every rupee of it is validated or approved and nothing is flagged or waiting.
+// A payment proven by the bank statement also approves its order (if it was waiting) and creates the invoice.
+async function approveOnValidation(me, code) {
+  try {
+    const o = (await db.all('orders')).find(x => x.code === code);
+    if (!o || o.status !== 'pending') return;
+    const settings = await getSettings(), at = new Date().toISOString();
+    const n = await db.update('orders', o.id, { status: 'open', approvedBy: 'Bank statement', approvedAt: at });
+    await audit(me, 'order_auto_approved', 'order', o.code, 'Payment validated on the bank statement');
+    if (o.createdById) await notify('user:' + o.createdById, `${o.code} was approved: the payment was validated on the bank statement.`, o.code);
+    await afterApprove(me, n, settings);
+  } catch (e) { /* approval is a convenience, never block validation */ }
+}
 async function autoClose(me, code) {
   try {
     const o = (await db.all('orders')).find(x => x.code === code);
@@ -688,10 +700,13 @@ async function route(req, res) {
     }
     const resubmitting = c === 'resubmit' && m === 'POST';
     const me = await authed(req, url, (!b && m === 'POST') || resubmitting ? 'uploader' : 'manager');
-    const orders = await db.all('orders');
+    let orders = await db.all('orders');
     const settings = await getSettings();
     if (!b && m === 'GET') {
-      const pays = await db.all('payments');
+      let pays = await db.all('payments');
+      // catch-up: an order still waiting although the bank statement already proved one of its payments
+      const stale = orders.filter(o => o.status === 'pending' && pays.some(p => p.orderCode === o.code && p.status === 'verified' && p.verifyMethod === 'statement'));
+      if (stale.length) { for (const o of stale) await approveOnValidation(me, o.code); pays = await db.all('payments'); orders = await db.all('orders'); }
       return send(res, 200, { orders: orders.map(o => orderView(o, pays)).reverse() });
     }
     const readExtra = (inp, old) => {
@@ -1195,6 +1210,7 @@ async function route(req, res) {
         await audit(me, 'payment_verified_statement', 'payment', p.id, `${p.orderCode} ${p.amount} matched on ${p._m.how}`);
         matched.push({ id: p.id, orderCode: p.orderCode, amount: p.amount, how: p._m.how });
         await runConnectors('verified', { ...p, status: 'verified' }, allOrders.find(o => o.code === p.orderCode) || { code: p.orderCode }, me);
+        await approveOnValidation(me, p.orderCode);
         await autoClose(me, p.orderCode);
       } else if (p.status === 'client_reported') {
         const sameId = p.txnId ? rows.find(r => refHit(r, p)) : null;

@@ -378,6 +378,24 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     const k = (await call('GET', 'payments/mine', null, ow)).j.payments.find(x => x.id === pid2);
     ok('delete: kept payment shows declined', k.status !== 'rejected' && k.deleteReq.status === 'declined');
   }
+  { // a statement match approves a waiting order and creates its invoice
+    await call('POST', 'users', { name: 'Auto Sales', username: 'autosales', password: 'longpassword', role: 'uploader' }, ow);
+    const ua = (await call('POST', 'login', { username: 'autosales', password: 'longpassword' })).j.token;
+    const im = (await call('POST', 'images', { dataUrl: PNG }, ua)).j.id;
+    const oc = await call('POST', 'orders', { phone: P(), code: 'AA-1', customer: 'Auto client', total: 9000, customerExtra: {}, noDue: false, nextDue: '2030-01-01', firstPayment: { mode: 'upi', amount: 777, date: '2026-11-26', txnId: 'AUTOAPP00000777', imageId: im } }, ua);
+    const stOf = async () => (await call('GET', 'orders', null, ow)).j.orders.find(x => x.code === 'AA-1');
+    ok('auto-approve: order starts as pending approval', oc.s === 200 && (await stOf()).status === 'pending', JSON.stringify(oc.j));
+    const sr = await call('POST', 'statement', { rows: [{ date: '2026-11-26', time: '', amount: 777, ref: 'AUTOAPP00000777', desc: 'UPI' }], confirmed: true }, ow);
+    ok('auto-approve: statement matched the payment', sr.s === 200 && sr.j.matched.length === 1, JSON.stringify(sr.j));
+    ok('auto-approve: order is approved after validation', (await stOf()).status === 'open');
+    ok('auto-approve: invoice created immediately', (await call('GET', 'orders/AA-1', null, ow)).j.invoice === true);
+    { const im2 = (await call('POST', 'images', { dataUrl: PNG }, ua)).j.id;
+      await call('POST', 'orders', { phone: P(), code: 'AA-2', customer: 'Old client', total: 5000, customerExtra: {}, nextDue: '2030-01-01', firstPayment: { mode: 'upi', amount: 555, date: '2026-11-26', txnId: 'AUTOAPP00000555', imageId: im2 } }, ua);
+      const dbm = require('../api/_lib/db'); const ordRow = (await dbm.all('orders')).find(x => x.code === 'AA-2'), payRow = (await dbm.all('payments')).find(x => x.orderCode === 'AA-2');
+      await dbm.update('payments', payRow.id, { status: 'verified', verifyMethod: 'statement' });
+      ok('catch-up: old order is waiting with a statement-verified payment', (await call('GET', 'orders/AA-2', null, ow)).j.order.status === 'pending' || ordRow.status === 'pending');
+      const lst = await call('GET', 'orders', null, ow); ok('catch-up: Orders page approves it', lst.j.orders.find(x => x.code === 'AA-2').status === 'open'); }
+  }
   { // statement matching needs amount + reference + date (+ time when both show one)
     const newImg = async () => (await call('POST', 'images', { dataUrl: PNG }, ow)).j.id;
     const mk = async (code, amt, txn, date) => (await call('POST', 'payments', { orderCode: code, mode: 'upi', amount: amt, date, txnId: txn, imageId: await newImg(), ocr: 'high' }, ow));
