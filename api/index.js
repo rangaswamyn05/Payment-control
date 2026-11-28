@@ -805,7 +805,6 @@ async function route(req, res) {
       const order = (await db.all('orders')).find(o => lc(o.code) === lc(body.orderCode));
       if (!order) throw new HttpErr(400, 'No order with that ID. Check the order ID.');
       if (order.status === 'closed') throw new HttpErr(400, 'That order is closed.');
-      if (order.status === 'pending') throw new HttpErr(400, 'That order is waiting for manager approval.');
       if (order.status === 'rejected') throw new HttpErr(400, 'That order was sent back. Fix it and send it again first.');
       const v0 = orderView(order, await db.all('payments'));
       const hasPlan = !!(order.schedule && order.schedule.length);

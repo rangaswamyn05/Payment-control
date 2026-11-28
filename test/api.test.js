@@ -138,7 +138,6 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   r = await call('POST', 'orders', { ...ord, firstPayment: { ...ord.firstPayment, txnId: '' } }, up); ok('first advance with no transaction ID is rejected', r.s === 400);
   r = await call('POST', 'orders', ord, up); ok('sales creates the order with its first advance', r.s === 200 && r.j.order.status === 'pending' && r.j.order.total === undefined);
   ok('same order ID again is refused', (await call('POST', 'orders', ord, up)).s === 409);
-  ok('payment on a pending order is refused', (await call('POST', 'payments', { orderCode: 'S-1', mode: 'cash', amount: 1000, date: '2026-11-20' }, up)).s === 400);
   ok('uploader cannot approve', (await call('POST', 'orders/S-1/approve', {}, up)).s === 403);
   ok('pending counted for managers', (await call('GET', 'summary', null, mg)).j.pendingOrders >= 1);
   r = await call('POST', 'orders/S-1/approve', { total: 40000, comment: 'Agreed 40k' }, mg); ok('manager modifies the total and approves in one step', r.j.order.status === 'open' && r.j.order.total === 40000 && r.j.order.modifications.length === 1);
@@ -157,6 +156,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   r = await call('POST', 'orders', { ...ord, code: 'S-9', phone: '', firstPayment: { ...ord.firstPayment, txnId: 'ADV-9' } }, up); ok('phone number is mandatory', r.s === 400 && /phone/i.test(r.j.error));
   r = await call('POST', 'orders', { ...ord, code: 'S-9', firstPayment: { ...ord.firstPayment, txnId: 'ADV-9' } }, up); ok('same phone on a new order asks "same customer?"', r.s === 409 && r.j.samePhone && r.j.samePhone[0].code === 'S-1');
   r = await call('POST', 'orders', { ...ord, code: 'S-9', confirmSamePhone: true, firstPayment: { ...ord.firstPayment, txnId: 'ADV-9' } }, up); ok('sales can go ahead after the warning', r.s === 200);
+  r = await call('POST', 'payments', { orderCode: 'S-9', mode: 'upi', amount: 1000, date: '2026-11-21', txnId: 'ADV-9B', imageId: ord.firstPayment.imageId, ocr: 'high' }, up); ok('a second payment can be sent in while the order is still waiting for manager approval', r.s === 200 && r.j.payment && r.j.payment.orderCode === 'S-9', JSON.stringify(r.j).slice(0, 200));
   r = await call('GET', 'orders/by-phone/98765%2043210', null, up); ok('sales types the phone and sees that customer’s orders, open ones first and the waiting one marked', r.s === 200 && r.j.orders.some(o => o.code === 'S-1' && o.status === 'open') && r.j.orders.every(o => o.status !== 'rejected'), JSON.stringify(r.j));
   r = await call('GET', 'orders/by-phone/98765', null, up); ok('a few typed digits already narrow to that customer’s orders', r.s === 200 && r.j.orders.some(o => o.code === 'S-1'), JSON.stringify(r.j));
   r = await call('GET', 'orders/by-phone/987', null, up); ok('under 4 digits shows nothing yet', r.j.orders.length === 0);

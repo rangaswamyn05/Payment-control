@@ -191,14 +191,15 @@ async function viewPayments() {
 }
 
 // ---------- statement ----------
-function parseCSV(t) {
+function parseCSV(t, d) {
   const rows = []; let row = [], f = '', q = false;
   t = t.replace(/^﻿/, '');
+  if (!d) { const h = t.split(/\r?\n/).slice(0, 30).join('\n'); const n = c => (h.match(new RegExp(c === '\t' ? '\t' : '\\' + c, 'g')) || []).length; d = n('\t') > n(',') && n('\t') > n(';') ? '\t' : n(';') > n(',') ? ';' : ','; }
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
     if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
     else if (c === '"') q = true;
-    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === d) { row.push(f); f = ''; }
     else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); f = ''; if (row.some(x => x.trim())) rows.push(row); row = []; }
     else f += c;
   }
@@ -210,12 +211,22 @@ function stDate(s) {
   if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) return `${m[1]}-${m[2]}-${m[3]}`;
   if ((m = /^(\d{1,2})[\/\-. ](\d{1,2})[\/\-. ](\d{2,4})/.exec(s))) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`; }
   if ((m = /^(\d{1,2})[\/\-. ]([A-Za-z]{3})[a-z]*[\/\-. ,]+(\d{2,4})/.exec(s))) { const mo = MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase()); if (mo >= 0) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${String(mo + 1).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`; } }
+  if ((m = /^(\d{4})[\/. ](\d{1,2})[\/. ](\d{1,2})/.exec(s))) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+  if ((m = /^([A-Za-z]{3})[a-z]*[\/\-. ]+(\d{1,2})(?:st|nd|rd|th)?[,\/\-. ]+(\d{2,4})/.exec(s))) { const mo = MON.findIndex(x => x.toLowerCase() === m[1].toLowerCase()); if (mo >= 0) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${String(mo + 1).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`; } }
+  if (/^\d{5}(\.\d+)?$/.test(s) && +s > 40000 && +s < 70000) { const dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 86400000); return dt.toISOString().slice(0, 10); }
   return '';
 }
 const stNum = s => { const n = Number(String(s || '').replace(/[,₹\s]|Cr|Dr|INR/gi, '').replace(/^\((.*)\)$/, '-$1')); return isFinite(n) ? n : 0; };
 function guessCols(head) {
-  const find = re => head.findIndex(h => re.test(h));
-  return { date: find(/date/i), desc: find(/narration|description|particulars|remarks|details/i), ref: find(/ref|chq|cheque|utr|transaction id|txn/i), credit: find(/credit|deposit|\bcr\b/i), debit: find(/debit|withdraw|\bdr\b/i), amount: find(/^amount|amount\s*\(/i), type: find(/^type|cr\s*\/\s*dr|dr\s*\/\s*cr/i) };
+  const find = (re, not) => head.findIndex(h => re.test(h) && !(not && not.test(h)));
+  const typeRe = /cr\s*\/\s*dr|dr\s*\/\s*cr|credit\s*\/\s*debit|debit\s*\/\s*credit|^\s*(dr|cr|txn|transaction)?\s*type\s*$/i;
+  const type = find(typeRe);
+  const bal = /balance|\bbal\b/i;
+  let date = find(/(txn|tran|transaction|posting)\w*\s*date|^date$|^date\b/i); if (date < 0) date = find(/date|\bdt\b/i);
+  let credit = head.findIndex((h, i) => i !== type && /credit|deposit|\bcr\b|received|money in/i.test(h) && !/debit|withdraw/i.test(h) && !bal.test(h));
+  if (credit < 0) credit = head.findIndex((h, i) => i !== type && /(withdraw|debit).*(deposit|credit)|(deposit|credit).*(withdraw|debit)/i.test(h));
+  if (credit < 0) credit = head.findIndex((h, i) => i !== type && /amount|\bamt\b/i.test(h) && !bal.test(h) && !/debit|withdraw/i.test(h));
+  return { date, desc: find(/narration|description|particulars|remarks|details/i), ref: find(/ref|chq|cheque|utr|transaction id|txn id|\btxn\b/i, /date/i), credit, debit: find(/debit|withdraw|\bdr\b/i, typeRe), amount: -1, type };
 }
 async function viewStatement() {
   S.st = S.st || null; let accts = []; try { accts = ((await api('GET', 'settings')).settings.accounts) || []; } catch (e) {}
@@ -228,7 +239,7 @@ async function viewStatement() {
       DROP.cur = f => load(f);
       async function load(f) {
         const txt = await f.text(); S.stHead = txt.split(/\r?\n/).slice(0, 25).join('\n'); const rows = parseCSV(txt);
-        let hi = rows.findIndex(r => r.some(c => /date/i.test(c)) && r.some(c => /credit|deposit|amount|cr\b/i.test(c)));
+        let hi = rows.findIndex(r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received/i.test(c)));
         if (hi < 0) { body.innerHTML = '<div class="note bad" style="margin-top:14px">Could not find the column headings. The file needs a Date column and a Credit (or Amount) column.</div>'; return; }
         const head = rows[hi].map(x => x.trim()), data = rows.slice(hi + 1); S.st = { head, data, cols: guessCols(head) };
         const sel = (k, label, req) => `<div class="field" style="flex:1 1 180px"><label for="c_${k}">${label}${req ? '' : ' <span class="opt">(optional)</span>'}</label><select id="c_${k}" class="in" data-col="${k}"><option value="-1">None</option>${head.map((h, i) => `<option value="${i}" ${S.st.cols[k] === i ? 'selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select></div>`;
@@ -240,15 +251,18 @@ async function viewStatement() {
         const c = S.st.cols, out = [];
         for (const r of S.st.data) {
           const date = stDate(r[c.date]); if (!date) continue;
-          let amt = c.credit >= 0 ? stNum(r[c.credit]) : 0;
-          if (c.type >= 0 && /dr|debit/i.test(r[c.type] || '')) amt = 0;
+          const cell = c.credit >= 0 ? String(r[c.credit] || '') : '';
+          let amt = c.credit >= 0 ? stNum(cell) : 0;
+          if (/\(?\bdr\b\)?\.?\s*$/i.test(cell.trim())) amt = 0;
+          if (c.type >= 0 && /^\s*(dr|d|debit)\b/i.test(r[c.type] || '')) amt = 0;
+          if (amt < 0) amt = 0;
           if (amt > 0) out.push({ date, amount: amt, ref: c.ref >= 0 ? (r[c.ref] || '').trim() : '', desc: c.desc >= 0 ? (r[c.desc] || '').trim() : '' });
         }
         return out;
       }
       function prev() {
         const cr = credits(); const box = document.getElementById('stprev');
-        if (!cr.length) { box.innerHTML = '<div class="note warn" style="margin-top:14px">No credits found with these columns. Change the selections above.</div>'; return; }
+        if (!cr.length) { const c = S.st.cols, withDate = S.st.data.filter(r => stDate(r[c.date])).length, withAmt = S.st.data.filter(r => c.credit >= 0 && stNum(r[c.credit]) > 0).length; box.innerHTML = `<div class="note warn" style="margin-top:14px"><b>No credits found with these columns.</b> The file has ${S.st.data.length} rows: ${withDate} with a readable date, ${withAmt} with an amount in the chosen credit column. ${withDate === 0 ? 'Pick the Date column that holds the transaction date.' : withAmt === 0 ? 'Pick the column that holds the money received (credit / deposit). If your bank has one Amount column and a Credit/Debit column, choose Amount as the credit and the other as the type.' : 'Credits are rows where the type is not Debit.'}</div>`; return; }
         const ds = cr.map(x => x.date).sort();
         box.innerHTML = `<div class="note" style="margin:16px 0 12px">Found <b>${cr.length}</b> credits from <b>${esc(fdate(ds[0]))}</b> to <b>${esc(fdate(ds[ds.length - 1]))}</b>, totalling <b>${inr(cr.reduce((s, x) => s + x.amount, 0))}</b>.</div><button class="btn p" id="runst">Check payments against this statement</button><div id="stres"></div>`;
         document.getElementById('runst').addEventListener('click', async ev => {
