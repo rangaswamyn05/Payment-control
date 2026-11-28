@@ -352,6 +352,27 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     ok('owner adds a team member inside own business', addU.s === 200);
     ok("other business cannot see that team member", (await call('GET', 'users', null, tb)).j.users.every(x => x.username !== 'ravi.up'));
     ok('a username used in one business cannot be reused in another', (await call('POST', 'users', { name: 'R2', username: 'ravi.up', password: 'ravipass12', role: 'uploader' }, tb)).s === 409); }
+  { // delete request: uploader asks, manager approves
+    const img = (await call('POST', 'images', { dataUrl: PNG }, ow)).j.id;
+    const pr = await call('POST', 'payments', { orderCode: 'DEMO-1003', mode: 'upi', amount: 111, date: '2026-11-25', txnId: 'DELREQ00000001', imageId: img }, ow);
+    const pid = pr.j.payment && pr.j.payment.id;
+    ok('delete: setup payment saved', !!pid, JSON.stringify(pr.j));
+    ok('delete: needs a reason', (await call('POST', `payments/${pid}/delete-request`, {}, ow)).s === 400);
+    ok('delete: requester can ask', (await call('POST', `payments/${pid}/delete-request`, { reason: 'Wrong order' }, ow)).s === 200);
+    ok('delete: only one request at a time', (await call('POST', `payments/${pid}/delete-request`, { reason: 'Again' }, ow)).s === 409);
+    ok('delete: requester cannot approve their own', (await call('POST', `payments/${pid}/delete-approve`, {}, ow)).s === 403);
+    ok('delete: payment still counted until approved', (await call('GET', 'payments/mine', null, ow)).j.payments.find(x => x.id === pid).status !== 'rejected');
+    ok('delete: manager sees the request', (await call('GET', 'payments?status=delete', null, mg)).j.payments.some(x => x.id === pid));
+    ok('delete: manager approves', (await call('POST', `payments/${pid}/delete-approve`, {}, mg)).s === 200);
+    const after = (await call('GET', 'payments/mine', null, ow)).j.payments.find(x => x.id === pid);
+    ok('delete: payment removed after approval', after.status === 'rejected' && after.deleted === true);
+    const pr2 = await call('POST', 'payments', { orderCode: 'DEMO-1003', mode: 'upi', amount: 112, date: '2026-11-25', txnId: 'DELREQ00000002', imageId: (await call('POST', 'images', { dataUrl: PNG }, ow)).j.id }, ow);
+    const pid2 = pr2.j.payment.id;
+    await call('POST', `payments/${pid2}/delete-request`, { reason: 'Typo' }, ow);
+    ok('delete: manager can keep it', (await call('POST', `payments/${pid2}/delete-decline`, { reason: 'It is valid' }, mg)).s === 200);
+    const k = (await call('GET', 'payments/mine', null, ow)).j.payments.find(x => x.id === pid2);
+    ok('delete: kept payment shows declined', k.status !== 'rejected' && k.deleteReq.status === 'declined');
+  }
   { // statement matching needs amount + reference + date (+ time when both show one)
     const newImg = async () => (await call('POST', 'images', { dataUrl: PNG }, ow)).j.id;
     const mk = async (code, amt, txn, date) => (await call('POST', 'payments', { orderCode: code, mode: 'upi', amount: amt, date, txnId: txn, imageId: await newImg(), ocr: 'high' }, ow));

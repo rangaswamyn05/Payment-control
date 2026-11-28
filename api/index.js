@@ -800,7 +800,7 @@ async function route(req, res) {
     if (b === 'mine' && m === 'GET') {
       const me = await authed(req, url, 'uploader');
       const mineP = (await db.all('payments')).filter(p => p.createdBy === me.id).reverse();
-      return send(res, 200, { payments: mineP.map(p => ({ id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, date: p.date, created: p.created, seq: p.seq, status: p.status, reason: p.reason || '', validationNote: RANK[me.role] >= RANK.manager ? payNote(p) : payNote(p).replace(NOTE_PROVIDE, 'Waiting for the bank statement check').replace(/^Unable to validate: .*$/, 'Could not be matched on the bank statement yet. A manager will review it.') })) });
+      return send(res, 200, { payments: mineP.map(p => ({ id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, date: p.date, created: p.created, seq: p.seq, status: p.status, deleted: !!p.deleted, deleteReq: p.deleteRequest ? { status: p.deleteRequest.status, note: p.deleteRequest.note || '' } : null, reason: p.reason || '', validationNote: RANK[me.role] >= RANK.manager ? payNote(p) : payNote(p).replace(NOTE_PROVIDE, 'Waiting for the bank statement check').replace(/^Unable to validate: .*$/, 'Could not be matched on the bank statement yet. A manager will review it.') })) });
     }
     if (!b && m === 'POST') {
       const me = await authed(req, url, 'uploader');
@@ -837,12 +837,29 @@ async function route(req, res) {
       }
       return send(res, 200, { planNote, payment: { id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, seq: p.seq, flagged: p.status === 'flagged', needsOwner: p.approval === 'pending_owner' }, notice: [notice, planNote].filter(Boolean).join(' ') });
     }
+    if (b && b !== 'mine' && c === 'delete-request' && m === 'POST') {
+      const me = await authed(req, url, 'uploader');
+      const body = await readBody(req);
+      const p = await db.get('payments', b);
+      if (!p) throw new HttpErr(404, 'Payment not found');
+      if (p.createdBy !== me.id && RANK[me.role] < RANK.manager) throw new HttpErr(403, 'You can only ask to delete payments you added');
+      if (p.status === 'rejected') throw new HttpErr(409, 'This payment is already removed');
+      if (p.deleteRequest && p.deleteRequest.status === 'pending') throw new HttpErr(409, 'A delete request is already waiting for approval');
+      const reason = String(body.reason || '').trim();
+      if (reason.length < 3) throw new HttpErr(400, 'Give a reason');
+      await db.update('payments', p.id, { deleteRequest: { status: 'pending', by: me.name, byId: me.id, at: new Date().toISOString(), reason: reason.slice(0, 200) } });
+      await audit(me, 'payment_delete_requested', 'payment', p.id, `${p.orderCode} ${p.amount}. ${reason.slice(0, 200)}`);
+      const txt = `${me.name} asked to delete the ${inr(p.amount)} payment on ${p.orderCode} (${reason.slice(0, 80)}). Approve or keep it.`;
+      await notify('role:manager', txt, p.orderCode); await notify('role:owner', txt, p.orderCode);
+      return send(res, 200, { ok: true });
+    }
     const me = await authed(req, url, 'manager');
     const orders = await db.all('orders');
     if (!b && m === 'GET') {
       let list = await db.all('payments');
       const st = url.searchParams.get('status'), oc = url.searchParams.get('order'), mo = url.searchParams.get('month');
-      if (st === 'owner') list = list.filter(p => p.approval === 'pending_owner' && p.status !== 'rejected');
+      if (st === 'delete') list = list.filter(p => p.deleteRequest && p.deleteRequest.status === 'pending' && p.status !== 'rejected');
+      else if (st === 'owner') list = list.filter(p => p.approval === 'pending_owner' && p.status !== 'rejected');
       else if (st) list = list.filter(p => p.status === st);
       if (oc) list = list.filter(p => lc(p.orderCode) === lc(oc));
       if (mo) list = list.filter(p => (p.date || '').startsWith(mo));
@@ -851,7 +868,7 @@ async function route(req, res) {
     const p = await db.get('payments', b);
     if (!p) throw new HttpErr(404, 'Payment not found');
     const order = orders.find(o => o.code === p.orderCode);
-    const body = ['confirm-cash', 'approve', 'verify', 'release', 'reject', 'flag'].includes(c) ? await readBody(req) : {};
+    const body = ['confirm-cash', 'approve', 'verify', 'release', 'reject', 'flag', 'delete-approve', 'delete-decline'].includes(c) ? await readBody(req) : {};
     const done = async (patch, action, detail, event) => {
       const n = await db.update('payments', p.id, patch);
       await audit(me, action, 'payment', p.id, `${p.orderCode} ${p.amount}. ${detail || ''}`);
@@ -865,6 +882,23 @@ async function route(req, res) {
       if (p.status === 'cash_pending') return done({ status: 'cash_confirmed', approval: '', confirmedBy: me.name, confirmedById: me.id, confirmedAt: new Date().toISOString(), confirmNote: String(body.note || '').slice(0, 200) }, 'owner_approved', 'cash ' + (body.note || ''), 'cash_confirmed');
       if (p.approval === 'pending_owner') return done({ approval: '', approvedBy: me.name }, 'owner_approved', body.note, 'owner_approved');
       throw new HttpErr(409, 'Nothing to approve on this entry');
+    }
+    if (c === 'delete-approve' && m === 'POST') {
+      const dr = p.deleteRequest;
+      if (!dr || dr.status !== 'pending') throw new HttpErr(409, 'No delete request on this payment');
+      if (dr.byId === me.id) throw new HttpErr(403, 'You asked for this delete, so someone else must approve it');
+      await db.update('payments', p.id, { deleteRequest: { ...dr, status: 'approved', decidedBy: me.name, decidedAt: new Date().toISOString() } });
+      await notify('user:' + dr.byId, `${p.orderCode}: your ${inr(p.amount)} payment was deleted (approved by ${me.name}).`, p.orderCode);
+      return done({ status: 'rejected', deleted: true, rejectReason: 'Deleted on request: ' + dr.reason, approval: '' }, 'payment_deleted', dr.reason, 'rejected');
+    }
+    if (c === 'delete-decline' && m === 'POST') {
+      const dr = p.deleteRequest;
+      if (!dr || dr.status !== 'pending') throw new HttpErr(409, 'No delete request on this payment');
+      const note = String(body.reason || '').trim().slice(0, 200);
+      await db.update('payments', p.id, { deleteRequest: { ...dr, status: 'declined', decidedBy: me.name, decidedAt: new Date().toISOString(), note } });
+      await audit(me, 'payment_delete_declined', 'payment', p.id, `${p.orderCode} ${p.amount}. ${note}`);
+      await notify('user:' + dr.byId, `${p.orderCode}: your request to delete the ${inr(p.amount)} payment was declined${note ? ': ' + note : ''}.`, p.orderCode);
+      return send(res, 200, { ok: true });
     }
     if (c === 'verify' && m === 'POST') {
       if (p.status !== 'client_reported') throw new HttpErr(409, 'This payment is not waiting for verification');
@@ -1049,6 +1083,7 @@ async function route(req, res) {
       flaggedCount: live.filter(p => p.status === 'flagged').length,
       ownerPending: live.filter(p => p.approval === 'pending_owner' || p.status === 'cash_pending').length,
       adjustRequests: (await db.all('requests')).filter(r => r.status === 'pending').length,
+      deleteRequests: (await db.all('payments')).filter(p => p.deleteRequest && p.deleteRequest.status === 'pending' && p.status !== 'rejected').length,
       validatedTotal: r2(views.reduce((x, o) => x + o.validated, 0)), manualTotal: r2(views.reduce((x, o) => x + o.manual, 0)), notValidatedTotal: r2(views.reduce((x, o) => x + o.notValidated, 0)),
       cashPendingCount: live.filter(p => p.status === 'cash_pending').length,
       cashPendingAmount: r2(live.filter(p => p.status === 'cash_pending').reduce((s, p) => s + p.amount, 0)),
