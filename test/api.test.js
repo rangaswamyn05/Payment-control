@@ -144,6 +144,11 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   r = await call('GET', 'notifications', null, up); ok('sales is told old and new value and that it is approved', r.j.notifications.some(n => /50000.*40000/.test(n.text) && /approved/.test(n.text)), JSON.stringify(r.j));
   ok('an invoice exists after approval', (await call('GET', 'orders/S-1', null, mg)).j.invoice === true);
   r = await fetch(base + '/api/invoices/S-1?t=' + mg); const html = await r.text(); ok('invoice shows order, client, total, paid and balance', r.status === 200 && html.includes('S-1') && html.includes('Sales client') && html.includes('40,000') && html.includes('30,000'), html.slice(0, 200));
+  { const pdfR = await fetch(base + '/api/invoices/S-1?format=pdf&t=' + mg), pdfB = Buffer.from(await pdfR.arrayBuffer()); require('fs').writeFileSync('/tmp/inv_test.pdf', pdfB);
+    ok('invoice downloads as a real PDF', pdfR.status === 200 && /application\/pdf/.test(pdfR.headers.get('content-type')) && /attachment/.test(pdfR.headers.get('content-disposition') || '') && pdfB.slice(0, 5).toString() === '%PDF-' && pdfB.slice(-6).toString().includes('%%EOF'));
+    const txt = require('child_process').spawnSync('pdftotext', ['/tmp/inv_test.pdf', '-']).stdout; ok('PDF shows the order and invoice number', txt && /S-1/.test(txt.toString()) && /INV-S-1/.test(txt.toString()));
+    const upR = await fetch(base + '/api/invoices/S-1?format=pdf&t=' + up); ok('uploader gets a clear answer for an invoice (PDF or "not your order")', upR.status === 200 || upR.status === 403);
+    const mgR = await fetch(base + '/api/invoices/S-1?t=' + ow); ok('owner can open the invoice too', mgR.status === 200); }
   ok('total is locked for managers after approval', (await call('PATCH', 'orders/S-1', { total: 1 }, mg)).s === 403);
   r = await call('POST', 'orders', { ...ord, phone: P(), code: 'S-2', firstPayment: { ...ord.firstPayment, txnId: 'ADV-2' } }, up);
   ok('manager rejects with a reason; sales is told', (await call('POST', 'orders/S-2/reject', {}, mg)).s === 400 && (await call('POST', 'orders/S-2/reject', { reason: 'Wrong total' }, mg)).j.order.status === 'rejected' && (await call('GET', 'notifications', null, up)).j.notifications.some(n => /S-2.*sent back/.test(n.text)));

@@ -366,6 +366,49 @@ ${(sty.footer || []).map(l => `<div style="color:#444;font-size:13px;margin-top:
 <p class="np"><button onclick="print()">Print or save as PDF</button></p></body></html>`;
 }
 
+// Same invoice as invoiceHtml, drawn as a real PDF file (A4, built-in Helvetica; the rupee sign prints as "Rs.").
+function invoicePdf(o, v, inv, settings, pays, single) {
+  const { doc } = require('./_lib/pdf');
+  const b = settings.business, sty = settings.invoiceStyle || {};
+  const gm = b.gstRate === 'GST registered (regular)' ? b.gstMode : '', gr = Number(b.gstPct) || 0;
+  const split = p => { if (gm === 'incl') { const g = r2(p.amount * gr / (100 + gr)); return { net: r2(p.amount - g), gst: g, tot: p.amount }; } if (gm === 'excl') { const g = r2(p.amount * gr / 100); return { net: p.amount, gst: g, tot: r2(p.amount + g) }; } return { net: p.amount, gst: 0, tot: p.amount }; };
+  const live = pays.filter(p => p.status !== 'rejected'), sp = live.map(split);
+  const tn = r2(sp.reduce((a, x) => a + x.net, 0)), tg = r2(sp.reduce((a, x) => a + x.gst, 0)), tt = r2(sp.reduce((a, x) => a + x.tot, 0));
+  const d = doc().page(), L = 40, R = 555, GREY = [0.35, 0.37, 0.4];
+  let y = 56;
+  const put = (t, size = 10, opt = {}) => { d.text(L, y, t, size, opt); y += size + 5; };
+  const wrapPut = (t, size = 10, opt = {}) => { for (const ln of d.wrap(t, size, 330, opt.bold)) put(ln, size, opt); };
+  const hdrY = y;
+  wrapPut(b.name || settings.businessName || 'Invoice', 18, { bold: true });
+  if (b.address) wrapPut(b.address, 10); if (b.contact) wrapPut(b.contact, 10);
+  if (b.taxId && !b.taxNA) put('GST / Tax no: ' + b.taxId, 10);
+  d.text(R, hdrY + 4, (sty.title || 'Invoice') + ' ' + inv.no, 14, { bold: true, align: 'right' });
+  d.text(R, hdrY + 24, String(inv.created || '').slice(0, 10), 10, { align: 'right', color: GREY });
+  y = Math.max(y, hdrY + 44) + 6; d.line(L, y, R); y += 18;
+  put((sty.billTo ? sty.billTo.replace(/^./, c => c.toUpperCase()) : 'Bill to') + ': ' + (o.customer || ''), 11, { bold: true });
+  for (const f of (settings.customerFields || [])) put(f.label + ': ' + ((o.customerExtra || {})[f.key] || ''), 10);
+  put('Phone: ' + (o.phone || ''), 10); put('Order: ' + o.code, 10);
+  if (o.item) put('Product / service: ' + o.item + (o.units ? ' x ' + o.units + ' unit' + (o.units === 1 ? '' : 's') : ''), 10, { bold: true });
+  y += 8;
+  const cols = gm ? [L, 150, 360, 450, R] : [L, 200, 0, 0, R];
+  const head = () => { d.line(L, y - 12, R, 0.8, 0.5); d.text(cols[0], y, 'Date', 9, { bold: true }); d.text(cols[1], y, 'Mode', 9, { bold: true }); if (gm) { d.text(cols[2], y, 'Amount before GST', 9, { bold: true, align: 'right' }); d.text(cols[3], y, 'GST', 9, { bold: true, align: 'right' }); } d.text(cols[4], y, 'Total', 9, { bold: true, align: 'right' }); y += 8; d.line(L, y, R, 0.8, 0.5); y += 16; };
+  head();
+  live.forEach((p, i) => {
+    if (y > 760) { d.page(); y = 56; head(); }
+    d.text(cols[0], y, String(p.date || '').slice(0, 10), 10); d.text(cols[1], y, p.mode, 10);
+    if (gm) { d.text(cols[2], y, inr(sp[i].net), 10, { align: 'right' }); d.text(cols[3], y, inr(sp[i].gst) + ' (' + gr + '%)', 10, { align: 'right' }); }
+    d.text(cols[4], y, inr(sp[i].tot), 10, { align: 'right' }); y += 8; d.line(L, y, R, 0.4, 0.88); y += 14;
+  });
+  if (y > 700) { d.page(); y = 56; }
+  d.text(cols[0], y, 'Total', 10, { bold: true });
+  if (gm) { d.text(cols[2], y, inr(tn), 10, { bold: true, align: 'right' }); d.text(cols[3], y, inr(tg), 10, { bold: true, align: 'right' }); }
+  d.text(cols[4], y, inr(tt), 10, { bold: true, align: 'right' }); y += 30;
+  const kv = (k, val, big) => { d.text(L, y, k, big ? 12 : 10, { bold: big }); d.text(R, y, val, big ? 14 : 10, { bold: big, align: 'right' }); y += big ? 24 : 20; };
+  kv('Order total', inr(o.total), true); kv(single ? 'Paid up to this payment' : 'Paid so far', inr(v.collected)); kv('Balance', inr(v.outstanding), true);
+  y += 6; for (const l of (sty.footer || [])) for (const ln of d.wrap(l, 9, R - L)) { d.text(L, y, ln, 9, { color: GREY }); y += 13; }
+  return d.build();
+}
+
 // ---------- rate limit (best effort, per server instance) ----------
 const fails = global.__pcfails || (global.__pcfails = new Map());
 function tooMany(key) { const a = (fails.get(key) || []).filter(t => Date.now() - t < 10 * 60 * 1000); fails.set(key, a); return a.length >= 10; }
@@ -640,7 +683,8 @@ async function route(req, res) {
       const me = await authed(req, url, 'uploader');
       const list = (await db.all('orders')).filter(o => o.createdById === me.id).reverse();
       const allPays = await db.all('payments');
-      return send(res, 200, { orders: list.map(o => { const v = orderView(o, allPays); return { collected: v.collected, outstanding: v.outstanding, due: dueInfo(o, v.collected, v.outstanding), code: o.code, customer: o.customer, total: o.total, status: o.status, rejectReason: o.rejectReason || '', customerExtra: o.customerExtra || {}, modifications: o.modifications || [] }; }) });
+      const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
+      return send(res, 200, { invoiceMode: imode, orders: list.map(o => { const v = orderView(o, allPays); const invoice = invs.has(o.code); return { invoice, collected: v.collected, outstanding: v.outstanding, due: dueInfo(o, v.collected, v.outstanding), code: o.code, customer: o.customer, total: o.total, status: o.status, rejectReason: o.rejectReason || '', customerExtra: o.customerExtra || {}, modifications: o.modifications || [] }; }) });
     }
     const resubmitting = c === 'resubmit' && m === 'POST';
     const me = await authed(req, url, (!b && m === 'POST') || resubmitting ? 'uploader' : 'manager');
@@ -800,7 +844,8 @@ async function route(req, res) {
     if (b === 'mine' && m === 'GET') {
       const me = await authed(req, url, 'uploader');
       const mineP = (await db.all('payments')).filter(p => p.createdBy === me.id).reverse();
-      return send(res, 200, { payments: mineP.map(p => ({ id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, date: p.date, created: p.created, seq: p.seq, status: p.status, deleted: !!p.deleted, deleteReq: p.deleteRequest ? { status: p.deleteRequest.status, note: p.deleteRequest.note || '' } : null, reason: p.reason || '', validationNote: RANK[me.role] >= RANK.manager ? payNote(p) : payNote(p).replace(NOTE_PROVIDE, 'Waiting for the bank statement check').replace(/^Unable to validate: .*$/, 'Could not be matched on the bank statement yet. A manager will review it.') })) });
+      const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
+      return send(res, 200, { invoiceMode: imode, payments: mineP.map(p => ({ invoice: invs.has(p.orderCode), id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, date: p.date, created: p.created, seq: p.seq, status: p.status, deleted: !!p.deleted, deleteReq: p.deleteRequest ? { status: p.deleteRequest.status, note: p.deleteRequest.note || '' } : null, reason: p.reason || '', validationNote: RANK[me.role] >= RANK.manager ? payNote(p) : payNote(p).replace(NOTE_PROVIDE, 'Waiting for the bank statement check').replace(/^Unable to validate: .*$/, 'Could not be matched on the bank statement yet. A manager will review it.') })) });
     }
     if (!b && m === 'POST') {
       const me = await authed(req, url, 'uploader');
@@ -977,16 +1022,25 @@ async function route(req, res) {
 
   // ----- invoices
   if (a === 'invoices' && b && m === 'GET') {
-    await authed(req, url, 'uploader');
+    const me = await authed(req, url, 'uploader');
     const o = (await db.all('orders')).find(x => lc(x.code) === lc(b));
     const inv = (await db.all('invoices')).find(i => o && i.orderCode === o.code);
     if (!o || !inv) throw new HttpErr(404, 'No invoice for this order yet');
     const pays = (await db.all('payments')).filter(p => p.orderCode === o.code);
-    res.statusCode = 200; res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (RANK[me.role] < RANK.manager && o.createdById !== me.id && !pays.some(p => p.createdBy === me.id)) throw new HttpErr(403, 'You can only open invoices for orders you worked on');
     const st = await getSettings(), pid = url.searchParams.get('p'), one = pid ? pays.find(x => x.id === pid && x.status !== 'rejected') : null;
     if (pid && !one) throw new HttpErr(404, 'No such payment on this order');
-    if (one) { const upto = pays.filter(x => x.status !== 'rejected' && (x.seq || 0) <= (one.seq || 0)); const vv = orderView(o, upto); return res.end(invoiceHtml(o, vv, { ...inv, no: inv.no + '-' + (one.seq || 1) }, st, [one], true)); }
-    return res.end(invoiceHtml(o, orderView(o, pays), inv, st, pays));
+    let args;
+    if (one) { const upto = pays.filter(x => x.status !== 'rejected' && (x.seq || 0) <= (one.seq || 0)); args = [o, orderView(o, upto), { ...inv, no: inv.no + '-' + (one.seq || 1) }, st, [one], true]; }
+    else args = [o, orderView(o, pays), inv, st, pays];
+    res.statusCode = 200;
+    if (url.searchParams.get('format') === 'pdf') {
+      const buf = invoicePdf(...args);
+      res.setHeader('Content-Type', 'application/pdf'); res.setHeader('Content-Disposition', `attachment; filename="${String(args[2].no).replace(/[^\w.-]/g, '_')}.pdf"`); res.setHeader('Content-Length', buf.length);
+      return res.end(buf);
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.end(invoiceHtml(...args));
   }
 
   // ----- reports (owner)
