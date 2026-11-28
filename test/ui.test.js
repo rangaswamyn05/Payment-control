@@ -168,6 +168,12 @@ fs.mkdirSync('/tmp/pcshots', { recursive: true });
   await pg.screenshot({ path: '/tmp/pcshots/builder.png' });
   await pg.close();
 
+  // ---- amount confirmation buttons are shown and unblock the form
+  { const pgA = await newPage(390, 844); await login(pgA, 'uploader'); await pgA.goto(base + '/#/add'); await pgA.waitForSelector('#pz');
+    await pgA.evaluate(() => { S.add.P.preview = 'data:image/png;base64,iVBORw0KGgo='; S.add.P.amount = '20000'; S.add.P.amtAlts = ['20000', 2000]; S.add.P.amtOk = false; render(); });
+    await pgA.waitForSelector('[data-amt]'); ok('amount confirmation shows tappable amounts', (await pgA.locator('[data-amt]').count()) === 2);
+    await pgA.locator('[data-amt="2000"]').click(); await pgA.waitForTimeout(200);
+    ok('tapping an amount confirms it and clears the block', (await pgA.locator('[data-amt]').count()) === 0 && await pgA.evaluate(() => S.add.P.amtOk === true && S.add.P.amount === '2000')); await pgA.close(); }
   // ---- sales finds an order by phone number
   pg = await newPage(390, 844); await login(pg, 'uploader');
   await pg.goto(base + '/#/add'); await pg.waitForSelector('#f_ph');
