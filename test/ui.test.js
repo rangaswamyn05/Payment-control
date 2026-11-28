@@ -160,6 +160,7 @@ fs.mkdirSync('/tmp/pcshots', { recursive: true });
   // ---- sales finds an order by phone number
   pg = await newPage(390, 844); await login(pg, 'uploader');
   await pg.goto(base + '/#/add'); await pg.waitForSelector('#f_ph');
+  await pg.fill('#f_ph', ''); await pg.type('#f_ph', '98765', { delay: 25 }); await pg.waitForSelector('[data-pick]'); ok('typing only the first 5 digits already lists that customer’s orders to pick', /Tap one to select/.test(await pg.textContent('main')));
   await pg.fill('#f_ph', '98765 00100'); await pg.waitForSelector('[data-pick]');
   ok('typing the phone number lists the customer’s open order', (await pg.textContent('[data-pick]')).includes('UI-1'));
   await pg.click('[data-pick]'); await pg.waitForFunction(() => /order total/.test(document.getElementById('ohint').textContent));

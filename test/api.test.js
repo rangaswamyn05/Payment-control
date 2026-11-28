@@ -157,7 +157,9 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   r = await call('POST', 'orders', { ...ord, code: 'S-9', phone: '', firstPayment: { ...ord.firstPayment, txnId: 'ADV-9' } }, up); ok('phone number is mandatory', r.s === 400 && /phone/i.test(r.j.error));
   r = await call('POST', 'orders', { ...ord, code: 'S-9', firstPayment: { ...ord.firstPayment, txnId: 'ADV-9' } }, up); ok('same phone on a new order asks "same customer?"', r.s === 409 && r.j.samePhone && r.j.samePhone[0].code === 'S-1');
   r = await call('POST', 'orders', { ...ord, code: 'S-9', confirmSamePhone: true, firstPayment: { ...ord.firstPayment, txnId: 'ADV-9' } }, up); ok('sales can go ahead after the warning', r.s === 200);
-  r = await call('GET', 'orders/by-phone/98765%2043210', null, up); ok('sales types the phone and sees that customer’s open orders', r.s === 200 && r.j.orders.length === 1 && r.j.orders[0].code === 'S-1', JSON.stringify(r.j));
+  r = await call('GET', 'orders/by-phone/98765%2043210', null, up); ok('sales types the phone and sees that customer’s orders, open ones first and the waiting one marked', r.s === 200 && r.j.orders.some(o => o.code === 'S-1' && o.status === 'open') && r.j.orders.every(o => o.status !== 'rejected'), JSON.stringify(r.j));
+  r = await call('GET', 'orders/by-phone/98765', null, up); ok('a few typed digits already narrow to that customer’s orders', r.s === 200 && r.j.orders.some(o => o.code === 'S-1'), JSON.stringify(r.j));
+  r = await call('GET', 'orders/by-phone/987', null, up); ok('under 4 digits shows nothing yet', r.j.orders.length === 0);
   ok('short numbers return nothing', (await call('GET', 'orders/by-phone/123', null, up)).j.orders.length === 0);
   await call('PUT', 'settings', { customerFields: [], orderIdMode: 'auto' }, ow);
   r = await call('POST', 'orders', { phone: P(), code: 'IGNORED', customer: 'Auto client', total: 500, firstPayment: { mode: 'cash', amount: 100, date: '2026-11-25' } }, up);

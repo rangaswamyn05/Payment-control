@@ -627,9 +627,11 @@ async function route(req, res) {
     if (b === 'by-phone' && c && m === 'GET') {
       await authed(req, url, 'uploader');
       const d = digits(c);
-      if (d.length < 7) return send(res, 200, { orders: [] });
-      const list = (await db.all('orders')).filter(o => o.status === 'open' && o.phone && digits(o.phone).endsWith(d.slice(-10)) );
-      return send(res, 200, { orders: list.map(o => ({ code: o.code, customer: o.customer, total: o.total })) });
+      if (d.length < 4) return send(res, 200, { orders: [] });
+      // As the number is typed, match any order whose phone contains those digits; once all 10 are in, match the last 10 exactly.
+      const hit = o => { const od = digits(o.phone || ''); return od && (d.length >= 10 ? od.endsWith(d.slice(-10)) : od.includes(d)); };
+      const list = (await db.all('orders')).filter(o => o.status !== 'rejected' && hit(o)).slice(-30);
+      return send(res, 200, { orders: list.map(o => ({ code: o.code, customer: o.customer, total: o.total, status: o.status })) });
     }
     if (b === 'mine' && m === 'GET') {
       const me = await authed(req, url, 'uploader');
