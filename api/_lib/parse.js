@@ -157,9 +157,11 @@ function parseUpi(raw) {
   // No label found (some apps print the number with no caption): a PhonePe-style T-number, or a lone 12-digit UPI reference (spaces between groups are fine)
   if (!out.txnId) { const t = /(?<![A-Za-z0-9])T\d{18,24}(?!\d)/.exec(flat); if (t) out.txnId = t[0]; }
   if (!out.txnId) {
-    const nums = [...flat.matchAll(/(?<!\d)(\d{4}\s?\d{4}\s?\d{4})(?!\d)/g)].map(m => m[1].replace(/\s/g, ''))
-      .filter(d => !/^20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/.test(d) && !(out.amount && d.replace(/^0+/, '') === String(out.amount).replace(/\D/g, '')));
-    if (nums.length === 1) out.txnId = nums[0];
+    const amtD = out.amount ? String(out.amount).replace(/\D/g, '') : '-';
+    const okId = d => !/^20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/.test(d) && d.replace(/^0+/, '') !== amtD && !/^[6-9]\d{9}$/.test(d) && !/^91[6-9]\d{9}$/.test(d);
+    const runs = [...flat.matchAll(/(?<![\dA-Za-z])(\d{10,22}|\d{4} \d{4} \d{4})(?!\d)/g)].map(m => m[1].replace(/\s/g, '')).filter(okId);
+    const pick = runs.find(d => d.length === 12) || runs.find(d => d.length >= 10 && d.length <= 22);
+    if (pick) out.txnId = pick;
   }
 
   // Bank remark line: UPI/NAME/BANK/123456789012/...
