@@ -255,6 +255,7 @@ async function addPayment(me, order, body, opts = {}) {
   if (!MODES.includes(mode)) throw new HttpErr(400, 'Choose UPI, bank transfer, cheque, card or Razorpay, or cash');
   const amount = r2(body.amount);
   if (!(amount > 0) || amount > 1e9) throw new HttpErr(400, 'Enter the amount');
+  if ((mode === 'upi' || mode === 'transfer') && !String(body.date || '').trim()) throw new HttpErr(400, 'Enter the payment date.');
   const date = normDate(body.date);
   if (!date) throw new HttpErr(400, 'Enter the payment date');
   if (date === 'future') throw new HttpErr(400, 'That date is in the future');
