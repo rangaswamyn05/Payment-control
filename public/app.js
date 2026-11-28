@@ -231,14 +231,23 @@ function guessCols(head) {
 async function viewStatement() {
   S.st = S.st || null; let accts = []; try { accts = ((await api('GET', 'settings')).settings.accounts) || []; } catch (e) {}
   return { active: '#/statement', html: `<div class="head"><div><h1>Bank statement check</h1><div class="muted">Drop a statement (CSV). Each online payment is matched by transaction ID and marked validated. Anything not found stays pending, never marked wrong.</div></div></div>
-  <div class="card"><div class="drop" id="sf" tabindex="0" role="button" aria-label="Drop the statement"><div class="di">⬇</div><div><b>Drop the bank statement here</b><div class="muted" style="font-size:13px">CSV file, or tap to choose</div></div><input type="file" accept=".csv,text/csv,text/plain" hidden></div><div class="muted" style="font-size:13px">Most banks let you download a statement as CSV or Excel. If you only have Excel, save it as CSV first. PDF is not supported yet.</div>${accts.length ? `<div class="field" style="margin-top:14px"><label for="sa">Which business account is this statement for?</label><select id="sa" class="in">${accts.length > 1 ? '<option value="">Choose…</option>' : ''}${accts.map(a => `<option value="${esc(a.id)}">${esc(a.name)} ····${esc(a.last4)}</option>`).join('')}</select><div class="muted" style="font-size:13px;margin-top:4px">The statement must show this account, or it is refused. A personal or another account never validates payments.</div></div>` : '<div class="note warn" style="margin-top:14px">No business bank account is set up. Ask the owner to add one in Settings so statements can be checked as yours.</div>'}<div id="stbody"></div></div>`,
+  <div class="card"><div class="drop" id="sf" tabindex="0" role="button" aria-label="Drop the statement"><div class="di">⬇</div><div><b>Drop the bank statement here</b><div class="muted" style="font-size:13px">Excel or CSV file, or tap to choose</div></div><input type="file" accept=".xlsx,.xlsm,.xls,.pdf,.csv,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div><div class="muted" style="font-size:13px">Download the statement from your bank as Excel (.xlsx) or CSV and upload it here. PDF is not supported yet.</div>${accts.length ? `<div class="field" style="margin-top:14px"><label for="sa">Which business account is this statement for?</label><select id="sa" class="in">${accts.length > 1 ? '<option value="">Choose…</option>' : ''}${accts.map(a => `<option value="${esc(a.id)}">${esc(a.name)} ····${esc(a.last4)}</option>`).join('')}</select><div class="muted" style="font-size:13px;margin-top:4px">The statement must show this account, or it is refused. A personal or another account never validates payments.</div></div>` : '<div class="note warn" style="margin-top:14px">No business bank account is set up. Ask the owner to add one in Settings so statements can be checked as yours.</div>'}<div id="stbody"></div></div>`,
     after() {
       const body = document.getElementById('stbody');
       const z = document.getElementById('sf'), zi = z.querySelector('input');
       z.addEventListener('click', () => zi.click()); zi.addEventListener('change', () => { if (zi.files[0]) load(zi.files[0]); });
       DROP.cur = f => load(f);
       async function load(f) {
-        const txt = await f.text(); S.stHead = txt.split(/\r?\n/).slice(0, 25).join('\n'); const rows = parseCSV(txt);
+        let rows;
+        if (/\.pdf$/i.test(f.name)) { body.innerHTML = '<div class="note bad" style="margin-top:14px">PDF statements are not supported yet. Download the statement from your bank as Excel or CSV and upload that.</div>'; return; }
+        if (/\.xls$/i.test(f.name)) { body.innerHTML = '<div class="note bad" style="margin-top:14px">This is an old Excel file (.xls). Open it and save as .xlsx or CSV, then upload again.</div>'; return; }
+        if (/\.xls[xm]$/i.test(f.name)) {
+          try {
+            const sheets = await window.xlsxSheets(f), isHead = r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received|money\s*in|paid\s*in/i.test(c));
+            const sh = sheets.find(x => x.rows.some(isHead)) || sheets[0]; rows = sh ? sh.rows : [];
+            S.stHead = rows.slice(0, 25).map(r => r.join(',')).join('\n');
+          } catch (e) { body.innerHTML = '<div class="note bad" style="margin-top:14px">Could not open this Excel file. Save it as CSV and upload that.</div>'; return; }
+        } else { const txt = await f.text(); S.stHead = txt.split(/\r?\n/).slice(0, 25).join('\n'); rows = parseCSV(txt); }
         let hi = rows.findIndex(r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received|money\s*in|paid\s*in/i.test(c)));
         if (hi < 0) { body.innerHTML = '<div class="note bad" style="margin-top:14px">Could not find the column headings. The file needs a Date column and a Credit (or Amount) column.</div>'; return; }
         const head = rows[hi].map(x => x.trim()), data = rows.slice(hi + 1); S.st = { head, data, cols: guessCols(head) };
