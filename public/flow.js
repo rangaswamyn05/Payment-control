@@ -33,17 +33,31 @@ function newPay() {
 function payFields(P) {
   const cash = P.mode === 'cash';
   return `<div class="seg" role="group" aria-label="Payment mode" style="margin-bottom:14px">${['upi', 'transfer', 'cheque', 'cash', 'card'].map(m => `<button type="button" class="${P.mode === m ? 'on' : ''}" data-pmode="${m}">${m === 'upi' ? 'UPI' : m === 'transfer' ? 'Bank transfer' : m === 'cheque' ? 'Cheque' : m === 'card' ? 'Card / Razorpay' : 'Cash'}</button>`).join('')}</div>
-  ${cash ? '<div class="note warn" style="margin-bottom:14px">Cash is approved by the owner before it counts as confirmed.</div>' : `${P.preview ? `<div class="card" style="padding:12px;display:flex;gap:12px;align-items:center;margin-bottom:14px"><img class="thumb" alt="Your screenshot" src="${P.preview}"><div style="flex:1"><b>${P.busy ? 'Reading the screenshot…' : 'Screenshot added'}</b><div class="muted" style="font-size:13px">${esc(P.ocrMsg || '')}</div></div><button type="button" class="btn s" data-pclear>Replace</button></div>${P.rawText ? `<details class="muted" style="font-size:12px;margin:-6px 0 12px"><summary>What the reader saw</summary><pre style="white-space:pre-wrap;margin:6px 0 0">${esc(P.rawText)}</pre></details>` : ''}` : dropZone('pz', 'Drop the payment screenshot here')}<div class="muted" style="font-size:13px;margin-top:6px">Upload the screenshot from your payment app, not a photo of the screen.</div>`}
+  ${cash ? '<div class="note warn" style="margin-bottom:14px">Cash is approved by the owner before it counts as confirmed.</div>' : `${P.preview ? `<div class="card" style="padding:12px;display:flex;gap:12px;align-items:center;margin-bottom:14px"><img class="thumb" alt="Your screenshot" src="${P.preview}"><div style="flex:1"><b>${P.busy ? 'Reading the screenshot…' : 'Screenshot added'}</b><div class="muted" style="font-size:13px">${esc(P.ocrMsg || '')}</div></div><button type="button" class="btn s" data-pclear>Replace</button></div>${P.rawText ? `<details class="muted" style="font-size:12px;margin:-6px 0 12px"><summary>What the reader saw</summary><pre style="white-space:pre-wrap;margin:6px 0 0">${esc(P.rawText)}</pre></details>` : ''}${missBox(P)}` : dropZone('pz', 'Drop the payment screenshot here')}<div class="muted" style="font-size:13px;margin-top:6px">Upload the screenshot from your payment app, not a photo of the screen.</div>`}
   ${cash || (P.preview && !P.busy) ? `<div class="two field"><div><label for="p_a">Amount (₹)</label><input id="p_a" class="in" data-p="amount" inputmode="decimal" value="${esc(P.amount)}"></div>${cash ? '' : `<div><label for="p_r">${P.mode === 'cheque' ? 'Cheque number' : P.mode === 'card' ? 'Payment ID' : 'Transaction ID'} <span class="opt">(required)</span></label><input id="p_r" class="in" data-p="txnId" value="${esc(P.txnId)}" autocomplete="off" style="${String(P.txnId).trim() ? '' : 'border:2px solid #C62828;background:#FFF5F5'}"></div>`}</div>
-  ${cash || P.mode === 'cheque' || P.mode === 'card' ? '' : `<div class="field"><label for="p_rf">Reference number <span class="opt">(UTR / RRN / Ref no. if the screenshot shows one)</span></label><input id="p_rf" class="in" data-p="refNo" value="${esc(P.refNo || '')}" autocomplete="off"></div>`}
-  <div class="field"><label for="p_d">Payment date ${P.date ? '<span class="opt">(read from the screenshot)</span>' : '<span class="opt">(today, change it if the payment was earlier)</span>'}</label><input id="p_d" type="date" class="in" data-p="date" value="${esc(P.date || P.today)}" max="${esc(P.today)}"></div>
-  <div class="field"><label for="p_t">Time <span class="opt">(${P.time ? 'read from the screenshot' : 'if shown on the screenshot'})</span></label><input id="p_t" type="time" class="in" data-p="time" value="${esc(P.time || '')}"></div>` : ''}`;
+  ${cash || P.mode === 'cheque' || P.mode === 'card' ? '' : `<div class="field"><label for="p_rf">Reference number <span class="opt">(UTR / RRN / Ref no. if the screenshot shows one)</span></label><input id="p_rf" class="in" data-p="refNo" value="${esc(P.refNo || '')}" autocomplete="off" style="${missStyle(P, 'refNo')}"></div>`}
+  <div class="field"><label for="p_d">Payment date ${P.date ? '<span class="opt">(read from the screenshot)</span>' : '<span class="opt">(today, change it if the payment was earlier)</span>'}</label><input id="p_d" type="date" class="in" data-p="date" value="${esc(P.date || P.today)}" max="${esc(P.today)}" style="${missStyle(P, 'date')}"></div>
+  <div class="field"><label for="p_t">Time <span class="opt">(${P.time ? 'read from the screenshot' : 'if shown on the screenshot'})</span></label><input id="p_t" type="time" class="in" data-p="time" value="${esc(P.time || '')}" style="${missStyle(P, 'time')}"></div>` : ''}`;
 }
+// Fields the reader could not find on the screenshot (still empty): the uploader is asked to type them.
+function missingFields(P) {
+  if (!P.read || P.busy || (P.mode !== 'upi' && P.mode !== 'transfer')) return [];
+  const m = [], has = v => String(v || '').trim();
+  if (!(Number(String(P.amount).replace(/,/g, '')) > 0)) m.push(['amount', 'Amount']);
+  if (!P.read.date && !P.dateTyped) m.push(['date', 'Date']);
+  if (!has(P.time)) m.push(['time', 'Time']);
+  if (!has(P.txnId)) m.push(['txnId', 'Transaction ID']);
+  if (!has(P.refNo)) m.push(['refNo', 'Reference number']);
+  return m;
+}
+const missBox = P => { const m = missingFields(P); return m.length ? `<div class="note warn" style="margin:-4px 0 12px"><b>Not found on the screenshot: ${m.map(x => x[1]).join(', ')}.</b> Please type ${m.length > 1 ? 'them' : 'it'} in below.</div>` : ''; };
+const missStyle = (P, k) => missingFields(P).some(x => x[0] === k) ? 'border:2px solid #C62828;background:#FFF5F5' : '';
 function wirePay(P, redraw) {
-  document.querySelectorAll('[data-p]').forEach(el => el.addEventListener('input', () => { P[el.dataset.p] = el.value; if (el.dataset.p === 'amount') P.amtOk = true; if (el.dataset.p === 'txnId') { el.style.border = el.value.trim() ? '' : '2px solid #C62828'; el.style.background = el.value.trim() ? '' : '#FFF5F5'; } }));
+  document.querySelectorAll('[data-p]').forEach(el => el.addEventListener('input', () => { P[el.dataset.p] = el.value; if (el.dataset.p === 'amount') P.amtOk = true; if (el.dataset.p === 'date') P.dateTyped = true; if (el.dataset.p === 'txnId') { el.style.border = el.value.trim() ? '' : '2px solid #C62828'; el.style.background = el.value.trim() ? '' : '#FFF5F5'; } }));
   document.querySelectorAll('[data-amt]').forEach(b => b.addEventListener('click', () => { P.amount = b.dataset.amt; P.amtOk = true; redraw(); }));
   document.querySelectorAll('[data-pmode]').forEach(b => b.addEventListener('click', () => { P.mode = b.dataset.pmode; redraw(); }));
   const c = document.querySelector('[data-pclear]'); if (c) c.addEventListener('click', () => { P.imageId = ''; P.preview = ''; P.ocrMsg = ''; P.amtAlts = []; P.amtOk = false; redraw(); });
+  document.querySelectorAll('[data-p="refNo"],[data-p="time"],[data-p="date"],[data-p="txnId"],[data-p="amount"]').forEach(el => el.addEventListener('change', () => { if (P.read) redraw(); }));
   const onFile = f => readShot(P, f, redraw);
   if (document.getElementById('pz')) wireDrop('pz', onFile); else DROP.cur = onFile;
 }
@@ -84,7 +98,7 @@ async function downscale(file, max = 2000, q = 0.85) {
 }
 async function readShot(P, file, redraw) {
   if (!file.type.startsWith('image/')) { toast('Please drop a screenshot or photo (an image).', true); return; }
-  P.busy = true; P.ocrMsg = ''; P.err = ''; const t0r = Date.now();
+  P.busy = true; P.ocrMsg = ''; P.err = ''; P.dateTyped = false; const t0r = Date.now();
   try {
     P.preview = await downscale(file); redraw();
     const { id } = await api('POST', 'images', { dataUrl: P.preview }); P.imageId = id;
