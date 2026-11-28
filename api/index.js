@@ -1058,7 +1058,7 @@ async function route(req, res) {
   if (a === 'statement' && m === 'POST') {
     const me = await authed(req, url, 'manager');
     const body = await readBody(req);
-    const rows = (Array.isArray(body.rows) ? body.rows : []).map(r => ({ date: String(r.date || '').slice(0, 10), amount: r2(r.amount), ref: String(r.ref || '').slice(0, 120), desc: String(r.desc || '').slice(0, 200) })).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.amount > 0);
+    const rows = (Array.isArray(body.rows) ? body.rows : []).map(r => ({ date: String(r.date || '').slice(0, 10), time: /^\d{1,2}:\d{2}$/.test(String(r.time || '')) ? String(r.time).padStart(5, '0') : '', amount: r2(r.amount), ref: String(r.ref || '').slice(0, 120), desc: String(r.desc || '').slice(0, 200) })).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.amount > 0);
     if (!rows.length) throw new HttpErr(400, 'No credits found in that statement');
     // Whose account is this? The owner lists the business accounts in Settings; each statement must be for one of them.
     const stSettings = await getSettings(); let acct = null, acctProof = '';
@@ -1085,11 +1085,18 @@ async function route(req, res) {
     const used = new Set();
     const allOrders = await db.all('orders');
     const matched = [], flagged = [];
-    const findRow = (p, strong) => rows.findIndex((r, i) => !used.has(i) && Math.abs(r.amount - p.amount) < 0.005 && (strong ? (p.txnId && (r.ref + ' ' + r.desc).toLowerCase().includes(p.txnId.toLowerCase())) : Math.abs(day(r.date) - day(p.date)) <= 2));
+    // A payment is validated only when the bank credit agrees on ALL of: amount, transaction/reference number, date (within a day) and, when both show a time, the time (within 30 minutes).
     const inRange = p => p.date.slice(0, 10) >= from && p.date.slice(0, 10) <= to;
+    const mins = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+    const payTime = p => (p.date.length > 10 ? p.date.slice(11, 16) : '');
+    const refHit = (r, p) => !!p.txnId && (r.ref + ' ' + r.desc).toLowerCase().includes(p.txnId.toLowerCase());
+    const dateOk = (r, p) => Math.abs(day(r.date) - day(p.date)) <= 1;
+    const timeOk = (r, p) => { const a = mins(r.time), c = mins(payTime(p)); return a === null || c === null || Math.abs(a - c) <= 30; };
     const sorted = [...pays].filter(inRange);
-    for (const p of sorted) { const i = findRow(p, true); if (i >= 0) { used.add(i); p._m = { i, how: 'reference' }; } }
-    for (const p of sorted) { if (p._m) continue; const i = findRow(p, false); if (i >= 0) { used.add(i); p._m = { i, how: 'amount and date' }; } }
+    for (const p of sorted) {
+      const i = rows.findIndex((r, k) => !used.has(k) && Math.abs(r.amount - p.amount) < 0.005 && refHit(r, p) && dateOk(r, p) && timeOk(r, p));
+      if (i >= 0) { used.add(i); p._m = { i, how: 'amount, reference number, date' + (mins(rows[i].time) !== null && mins(payTime(p)) !== null ? ' and time' : '') }; }
+    }
     for (const p of sorted) {
       if (p._m) {
         await db.update('payments', p.id, { ...(acct ? { accountId: acct.id } : {}), status: 'verified', reason: '', verifyMethod: 'statement', stmtUnableAt: '', verifiedBy: me.name, verifiedAt: new Date().toISOString(), accountProof: acctProof, verifyNote: 'Matched on ' + p._m.how + ' with statement credit dated ' + rows[p._m.i].date + '. ' + matchChecks(p, rows[p._m.i]) });
@@ -1098,9 +1105,14 @@ async function route(req, res) {
         await runConnectors('verified', { ...p, status: 'verified' }, allOrders.find(o => o.code === p.orderCode) || { code: p.orderCode }, me);
         await autoClose(me, p.orderCode);
       } else if (p.status === 'client_reported') {
-        const sameId = p.txnId ? rows.find(r => (r.ref + ' ' + r.desc).toLowerCase().includes(p.txnId.toLowerCase())) : null;
+        const sameId = p.txnId ? rows.find(r => refHit(r, p)) : null;
         const sameAmt = rows.find(r => Math.abs(r.amount - p.amount) < 0.005);
-        const why = sameId && Math.abs(sameId.amount - p.amount) >= 0.005 ? `the bank credit with this transaction ID is ${inr(sameId.amount)}, not ${inr(p.amount)}` : sameAmt && p.txnId ? 'a credit of the same amount exists but its transaction ID does not match' : sameAmt ? 'a credit of the same amount exists but there is no transaction ID to confirm it' : p.txnId ? `no bank credit with this transaction ID or amount between ${from} and ${to}` : `no bank credit of this amount between ${from} and ${to}`;
+        const why = sameId && Math.abs(sameId.amount - p.amount) >= 0.005 ? `the bank credit with this transaction ID is ${inr(sameId.amount)}, not ${inr(p.amount)}`
+          : sameId && !dateOk(sameId, p) ? `the transaction ID and amount match, but the bank date (${sameId.date}) differs from the payment date (${p.date.slice(0, 10)}) by more than a day`
+          : sameId && !timeOk(sameId, p) ? `the transaction ID, amount and date match, but the time differs (bank ${sameId.time}, payment ${payTime(p)})`
+          : sameAmt && p.txnId ? 'a credit of the same amount exists but its transaction or reference number does not match'
+          : sameAmt ? 'a credit of the same amount exists but there is no transaction ID to match it with'
+          : 'no credit of this amount in the statement';
         await db.update('payments', p.id, { stmtUnableAt: new Date().toISOString(), stmtReason: why });
         await audit(me, 'payment_unable_to_validate', 'payment', p.id, `${p.orderCode} ${p.amount} not found in statement ${from} to ${to}`);
         flagged.push({ id: p.id, orderCode: p.orderCode, amount: p.amount, reason: why });

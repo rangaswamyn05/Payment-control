@@ -73,7 +73,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   // dashboard states
   r = await call('GET', 'orders/DEMO-1001', null, mg); ok('order shows collected, outstanding, validation pending', r.j.order.collected === 35000 && r.j.order.outstanding === 65000 && r.j.order.validation === 'pending' && /Upload a statement/.test(r.j.order.validationNote), JSON.stringify(r.j.order));
   r = await call('POST', 'statement', { rows: [{ date: '2026-11-25', amount: 1234, ref: 'OTHER', desc: 'x' }, { date: '2026-11-25', amount: 5000, ref: '', desc: 'NEFT0002 from client' }] }, mg);
-  ok('statement matches the 5000 by transaction ID, the 30000 is only "unable to validate", not flagged wrong', r.j.matched.length === 1 && r.j.matched[0].how === 'reference' && r.j.flagged.length === 1 && r.j.flagged[0].amount === 30000, JSON.stringify(r.j));
+  ok('statement matches the 5000 by transaction ID, the 30000 is only "unable to validate", not flagged wrong', r.j.matched.length === 1 && /reference number/.test(r.j.matched[0].how) && r.j.flagged.length === 1 && r.j.flagged[0].amount === 30000, JSON.stringify(r.j));
   r = await call('GET', 'orders/DEMO-1001', null, mg); ok('order: 5000 validated, 30000 not validated, note says unable to validate', r.j.order.validated === 5000 && r.j.order.notValidated === 30000 && r.j.order.validation === 'unable' && r.j.order.flaggedCount === 0 && /Unable to validate/.test(r.j.order.validationNote), JSON.stringify(r.j.order));
   r = await call('POST', 'statement', { rows: [{ date: '2026-11-25', amount: 30000, ref: 'T2611251118ABC', desc: 'UPI' }] }, mg);
   ok('a later statement clears the pending item', r.j.matched.length === 1);
@@ -352,6 +352,21 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     ok('owner adds a team member inside own business', addU.s === 200);
     ok("other business cannot see that team member", (await call('GET', 'users', null, tb)).j.users.every(x => x.username !== 'ravi.up'));
     ok('a username used in one business cannot be reused in another', (await call('POST', 'users', { name: 'R2', username: 'ravi.up', password: 'ravipass12', role: 'uploader' }, tb)).s === 409); }
+  { // statement matching needs amount + reference + date (+ time when both show one)
+    const newImg = async () => (await call('POST', 'images', { dataUrl: PNG }, ow)).j.id;
+    const mk = async (code, amt, txn, date) => (await call('POST', 'payments', { orderCode: code, mode: 'upi', amount: amt, date, txnId: txn, imageId: await newImg(), ocr: 'high' }, ow));
+    const om = await call('POST', 'orders', { ...ord, code: 'M-1', customer: 'Match client', phone: '9123400001', total: 90000, customerExtra: {}, firstPayment: { ...ord.firstPayment, amount: 500, txnId: 'MFIRST0000001', imageId: await newImg() } }, ow); ok('match-test order created', om.s === 200, JSON.stringify(om.j));
+    const p1 = await mk('M-1', 111, 'MTXN000000111', '2026-11-20T10:00'), p2 = await mk('M-1', 222, 'MTXN000000222', '2026-11-20T10:00'), p3 = await mk('M-1', 333, 'MTXN000000333', '2026-11-20T10:00'), p4 = await mk('M-1', 444, 'MTXN000000444', '2026-11-20T10:00');
+    const rowsM = [ { date: '2026-11-20', time: '10:12', amount: 111, ref: 'MTXN000000111', desc: 'UPI' },
+      { date: '2026-11-20', time: '15:40', amount: 222, ref: 'MTXN000000222', desc: 'UPI' },
+      { date: '2026-11-27', time: '10:00', amount: 333, ref: 'MTXN000000333', desc: 'UPI' },
+      { date: '2026-11-21', time: '', amount: 444, ref: 'MTXN000000444', desc: 'UPI' } ];
+    const sm = await call('POST', 'statement', { rows: rowsM, confirmed: true }, ow);
+    const got = id => sm.j.matched.some(m => m.id === id), why = id => (sm.j.flagged.find(f => f.id === id) || {}).reason || '';
+    ok('amount + reference + date + time (12 minutes apart) validates', got(p1.j.payment.id), JSON.stringify(sm.j).slice(0, 300));
+    ok('same reference and amount but the time is hours apart is not validated, with the reason', !got(p2.j.payment.id) && /time differs/.test(why(p2.j.payment.id)), why(p2.j.payment.id));
+    ok('same reference and amount but a week apart is not validated, with the reason', !got(p3.j.payment.id) && /more than a day/.test(why(p3.j.payment.id)), why(p3.j.payment.id));
+    ok('a bank date one day later with no time on the statement still validates', got(p4.j.payment.id)); }
   { // builder view: all feedback and numbers in one place, builder only
     await call('POST', 'ideas', { type: 'feedback', rating: 'down', text: 'Alpha: the amount was misread once' }, global.__ta);
     await call('POST', 'ideas', { type: 'feedback', rating: 'up', text: 'Beta: quick to add a payment' }, global.__tb);

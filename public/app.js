@@ -226,7 +226,7 @@ function guessCols(head) {
   let credit = head.findIndex((h, i) => i !== type && /credit|deposit|\bcr\b|received|money in/i.test(h) && !/debit|withdraw/i.test(h) && !bal.test(h));
   if (credit < 0) credit = head.findIndex((h, i) => i !== type && /(withdraw|debit).*(deposit|credit)|(deposit|credit).*(withdraw|debit)/i.test(h));
   if (credit < 0) credit = head.findIndex((h, i) => i !== type && /amount|\bamt\b/i.test(h) && !bal.test(h) && !/debit|withdraw/i.test(h));
-  return { date, desc: find(/narration|description|particulars|remarks|details/i), ref: find(/ref|chq|cheque|utr|transaction id|txn id|\btxn\b/i, /date/i), credit, debit: find(/debit|withdraw|\bdr\b/i, typeRe), amount: -1, type };
+  return { date, desc: find(/narration|description|particulars|remarks|details/i), ref: find(/ref|chq|cheque|utr|transaction id|txn id|\btxn\b/i, /date/i), credit, debit: find(/debit|withdraw|\bdr\b/i, typeRe), amount: -1, type, time: find(/^\s*(txn |tran |transaction )?time\s*$/i) };
 }
 async function viewStatement() {
   S.st = S.st || null; let accts = []; try { accts = ((await api('GET', 'settings')).settings.accounts) || []; } catch (e) {}
@@ -256,7 +256,8 @@ async function viewStatement() {
           if (/\(?\bdr\b\)?\.?\s*$/i.test(cell.trim())) amt = 0;
           if (c.type >= 0 && /^\s*(dr|d|debit)\b/i.test(r[c.type] || '')) amt = 0;
           if (amt < 0) amt = 0;
-          if (amt > 0) out.push({ date, amount: amt, ref: c.ref >= 0 ? (r[c.ref] || '').trim() : '', desc: c.desc >= 0 ? (r[c.desc] || '').trim() : '' });
+          const tm = ((c.time >= 0 ? String(r[c.time] || '') : '') + ' ' + String(r[c.date] || '')).match(/(\d{1,2}):(\d{2})/);
+          if (amt > 0) out.push({ date, time: tm ? tm[1].padStart(2, '0') + ':' + tm[2] : '', amount: amt, ref: c.ref >= 0 ? (r[c.ref] || '').trim() : '', desc: c.desc >= 0 ? (r[c.desc] || '').trim() : '' });
         }
         return out;
       }
