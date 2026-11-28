@@ -240,13 +240,14 @@ async function viewStatement() {
       async function load(f) {
         let rows;
         if (/\.pdf$/i.test(f.name)) { body.innerHTML = '<div class="note bad" style="margin-top:14px">PDF statements are not supported yet. Download the statement from your bank as Excel or CSV and upload that.</div>'; return; }
-        if (/\.xls$/i.test(f.name)) { body.innerHTML = '<div class="note bad" style="margin-top:14px">This is an old Excel file (.xls). Open it and save as .xlsx or CSV, then upload again.</div>'; return; }
-        if (/\.xls[xm]$/i.test(f.name)) {
-          try {
-            const sheets = await window.xlsxSheets(f), isHead = r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received|money\s*in|paid\s*in/i.test(c));
-            const sh = sheets.find(x => x.rows.some(isHead)) || sheets[0]; rows = sh ? sh.rows : [];
-            S.stHead = rows.slice(0, 25).map(r => r.join(',')).join('\n');
-          } catch (e) { body.innerHTML = '<div class="note bad" style="margin-top:14px">Could not open this Excel file. Save it as CSV and upload that.</div>'; return; }
+        let sheets = null;
+        if (/\.xls[xm]?$/i.test(f.name)) {
+          try { sheets = await window.xlsxSheets(f); } catch (e) { body.innerHTML = '<div class="note bad" style="margin-top:14px">Could not open this Excel file. Save it as CSV and upload that.</div>'; return; }
+        }
+        if (sheets) {
+          const isHead = r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received|money\s*in|paid\s*in/i.test(c));
+          const sh = sheets.find(x => x.rows.some(isHead)) || sheets[0]; rows = sh ? sh.rows : [];
+          S.stHead = rows.slice(0, 25).map(r => r.join(',')).join('\n');
         } else { const txt = await f.text(); S.stHead = txt.split(/\r?\n/).slice(0, 25).join('\n'); rows = parseCSV(txt); }
         let hi = rows.findIndex(r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received|money\s*in|paid\s*in/i.test(c)));
         if (hi < 0) { body.innerHTML = '<div class="note bad" style="margin-top:14px">Could not find the column headings. The file needs a Date column and a Credit (or Amount) column.</div>'; return; }
