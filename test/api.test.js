@@ -275,6 +275,10 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     er = await call('POST', `payments/${mp.id}/edit`, { amount: '-5' }, up); ok('edit with bad amount refused', er.s === 400);
     er = await call('POST', `payments/${mp.id}/edit`, { amount: '1300' }, mg); ok('manager can edit too', er.s === 200);
   }
+    { // invoices appear for validated payments even when no invoice record exists yet
+      const co = await call('POST', 'orders', { phone: P(), code: 'INV-T1', customer: 'Inv Client', total: 3000, firstPayment: { mode: 'upi', amount: '3000', date: '2026-11-25T10:00', txnId: 'INVTXN1', imageId: (await call('POST', 'images', { dataUrl: PNG }, mg)).j.id } }, mg); ok('manager creates an open order', co.s === 200, JSON.stringify(co.j));
+      const pm = (await call('GET', 'payments?order=INV-T1', null, ow)).j.payments[0]; await call('POST', `payments/${pm.id}/verify`, { note: 'seen in bank app' }, ow);
+      const il = await call('GET', 'invoices', null, ow); ok('validated payment shows an invoice', il.s === 200 && il.j.invoices.some(x => x.code === 'INV-T1'), JSON.stringify(il.j).slice(0, 300)); }
     let f0 = await call('POST', 'ideas', { type: 'problem', text: 'We chase payments on WhatsApp' }, up); ok('uploader cannot send a business problem', f0.s === 403);
     f0 = await call('POST', 'ideas', { type: 'feedback', label: 'idea', text: 'Add reminders by email' }, up); ok('anyone can send feedback', f0.s === 200, JSON.stringify(f0.j));
     f0 = await call('POST', 'ideas', { type: 'problem', text: 'Manual Excel entry for every payment', manualSteps: 'Typing into Excel' }, ow); ok('owner sends a business problem', f0.s === 200);

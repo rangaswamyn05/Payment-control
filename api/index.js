@@ -326,6 +326,17 @@ async function addPayment(me, order, body, opts = {}) {
   return { p, notice: notices.join(' '), notices };
 }
 
+// Invoices must never depend on a single code path: any approved order, or any order with a system-validated payment, gets its invoice record.
+async function ensureInvoices(me) {
+  try {
+    const settings = await getSettings(); if (settings.business && settings.business.noInvoice) return;
+    let [orders, invs, pays] = await Promise.all([db.all('orders'), db.all('invoices'), db.all('payments')]);
+    for (const o of orders) if (o.status === 'pending' && pays.some(p => p.orderCode === o.code && VERIFIED.includes(p.status) && p.status !== 'rejected')) await approveOnValidation(me, o.code);
+    orders = await db.all('orders'); invs = await db.all('invoices');
+    const have = new Set(invs.map(i => i.orderCode));
+    for (const o of orders) { if (have.has(o.code) || !['open', 'closed'].includes(o.status)) continue; await db.insert('invoices', { orderCode: o.code, no: 'INV-' + o.code, generatedBy: o.approvedBy || 'System' }); have.add(o.code); }
+  } catch (e) { /* never block the page */ }
+}
 async function afterApprove(me, o, settings) {
   const exists = (await db.all('invoices')).find(i => i.orderCode === o.code);
   if (!exists && !(settings.business && settings.business.noInvoice)) await db.insert('invoices', { orderCode: o.code, no: 'INV-' + o.code, generatedBy: me.name });
@@ -734,7 +745,7 @@ async function route(req, res) {
       return send(res, 200, { orders: list.map(o => ({ code: o.code, customer: o.customer, total: o.total, status: o.status })) });
     }
     if (b === 'mine' && m === 'GET') {
-      const me = await authed(req, url, 'uploader');
+      const me = await authed(req, url, 'uploader'); await ensureInvoices(me);
       const list = (await db.all('orders')).filter(o => o.createdById === me.id).reverse();
       const allPays = await db.all('payments');
       const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
@@ -916,7 +927,7 @@ async function route(req, res) {
   // ----- payments
   if (a === 'payments') {
     if (b === 'mine' && m === 'GET') {
-      const me = await authed(req, url, 'uploader');
+      const me = await authed(req, url, 'uploader'); await ensureInvoices(me);
       const mineP = (await db.all('payments')).filter(p => p.createdBy === me.id).reverse();
       const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
       return send(res, 200, { invoiceMode: imode, payments: mineP.map(p => ({ txnId: p.txnId || '', refNo: p.refNo || '', payer: p.payer || '', note: p.note || '', canEdit: !['verified', 'cash_confirmed', 'rejected'].includes(p.status) && !p.deleted && !(p.deleteRequest && p.deleteRequest.status === 'pending'), invoice: invs.has(p.orderCode), id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, date: p.date, created: p.created, seq: p.seq, status: p.status, deleted: !!p.deleted, deleteReq: p.deleteRequest ? { status: p.deleteRequest.status, note: p.deleteRequest.note || '' } : null, reason: p.reason || '', validationNote: RANK[me.role] >= RANK.manager ? payNote(p) : payNote(p).replace(NOTE_PROVIDE, 'Waiting for the bank statement check').replace(/^Unable to validate: .*$/, 'Could not be matched on the bank statement yet. A manager will review it.') })) });
@@ -1130,6 +1141,7 @@ async function route(req, res) {
   // ----- invoices
   if (a === 'invoices' && !b && m === 'GET') {
     const me = await authed(req, url, 'uploader');
+    await ensureInvoices(me);
     const [orders, invs, pays, st] = await Promise.all([db.all('orders'), db.all('invoices'), db.all('payments'), getSettings()]);
     const imode = (st.business || {}).invoiceMode || 'payment', mgr = RANK[me.role] >= RANK.manager, rows = [];
     for (const inv of invs) {
@@ -1144,6 +1156,7 @@ async function route(req, res) {
   }
   if (a === 'invoices' && b && m === 'GET') {
     const me = await authed(req, url, 'uploader');
+    await ensureInvoices(me);
     const o = (await db.all('orders')).find(x => lc(x.code) === lc(b));
     const inv = (await db.all('invoices')).find(i => o && i.orderCode === o.code);
     if (!o || !inv) throw new HttpErr(404, 'No invoice for this order yet');
