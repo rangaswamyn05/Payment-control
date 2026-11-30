@@ -1527,7 +1527,7 @@ async function route(req, res) {
       fieldEdits: ['amount', 'date', 'txnId', 'refNo', 'payer', 'payee'].map(f => ({ field: f, n: real.filter(p => (p.edited || []).includes(f)).length })),
       statementChecked: judged.length, statementMatched: judged.filter(p => p.verifyMethod === 'statement').length, statementMatchPct: pct(judged.filter(p => p.verifyMethod === 'statement').length, judged.length),
     };
-    const fb = reqs.filter(r => r.kind === 'idea').reverse().map(r => ({ id: r.id, business: nameOf[orgOf(r)] || '(no name)', by: r.by, role: r.byRole || '', type: r.type, label: r.label || '', rating: r.rating || '', flowImageId: r.flowImageId || '', text: r.text, manualSteps: r.manualSteps || '', imageIds: r.imageIds || [], reply: r.reply || '', aiSummary: r.aiSummary || '', created: r.created, status: r.status }));
+    const fb = reqs.filter(r => r.kind === 'idea').reverse().map(r => ({ id: r.id, business: nameOf[orgOf(r)] || '(no name)', by: r.by, role: r.byRole || '', type: r.type, label: r.label || '', rating: r.rating || '', flowImageId: r.flowImageId || '', text: r.text, manualSteps: r.manualSteps || '', imageIds: r.imageIds || [], reply: r.reply || '', aiSummary: r.aiSummary || '', aiAt: r.aiAt || '', created: r.created, status: r.status }));
     return send(res, 200, { businesses, hidden: hiddenList, metrics, feedback: fb, ups: fb.filter(f => f.rating === 'up').length, downs: fb.filter(f => f.rating === 'down').length });
   }
 
