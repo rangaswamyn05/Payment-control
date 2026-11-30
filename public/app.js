@@ -250,6 +250,38 @@ function guessCols(head) {
   if (credit < 0) credit = head.findIndex((h, i) => !isType(h) && /amount|\bamt\b/i.test(h) && !bal.test(h) && !/debit|withdraw/i.test(h));
   return { date, desc: find(/narration|description|particulars|remarks|details/i), ref: find(/ref|chq|cheque|utr|transaction id|txn id|\btxn\b/i, /date/i), credit, debit: find(/debit|withdraw|\bdr\b/i, typeRe), amount: -1, type, time: find(/^\s*(txn |tran |transaction )?time\s*$/i) };
 }
+
+function refineCols(head, data, c) {
+  const sample = data.slice(0, 300), n = head.length;
+  const col = i => sample.map(r => String((r && r[i]) || '').trim()).filter(Boolean);
+  const ratio = (i, f) => { const v = col(i); return v.length ? v.filter(f).length / v.length : 0; };
+  const isNum = x => /^[\(\-]?[\d,]+(\.\d+)?\)?(\s*\(?(cr|dr)\)?\.?)?$/i.test(x.replace(/[₹\s]|INR|Rs\.?/gi, '')) && /\d/.test(x);
+  const isDate = x => !!stDate(x);
+  const isType = x => /^(cr|dr|c|d|credit|debit)\.?$/i.test(x);
+  const balRe = /balance|\bbal\b/i;
+  if (c.date < 0 || ratio(c.date, isDate) < 0.5) { let best = -1, br = 0.5; for (let i = 0; i < n; i++) { const r = ratio(i, isDate); if (r > br) { br = r; best = i; } } if (best >= 0) c.date = best; }
+  if (c.type < 0 || ratio(c.type, isType) < 0.8) { c.type = -1; for (let i = 0; i < n; i++) if (ratio(i, isType) >= 0.8 && col(i).length >= 3) { c.type = i; break; } }
+  const okCredit = i => i >= 0 && col(i).filter(x => isNum(x) && stNum(x) > 0).length > 0;
+  if (!okCredit(c.credit) || c.credit === c.type) {
+    c.credit = -1;
+    const numeric = []; for (let i = 0; i < n; i++) if (i !== c.date && i !== c.type && ratio(i, isNum) >= 0.6 && !balRe.test(head[i] || '') && !/ref|chq|cheque|utr|value\s*date|sl\.?\s*no|s\.?\s*no|serial/i.test(head[i] || '')) numeric.push(i);
+    if (c.type >= 0) { const left = numeric.filter(i => i < c.type); c.credit = left.length ? left[left.length - 1] : (numeric[0] ?? -1); }
+    else if (numeric.length) c.credit = numeric[0];
+  }
+  if (c.ref < 0) { let best = -1, bc = 0; for (let i = 0; i < n; i++) { if (i === c.date || i === c.credit) continue; const k = col(i).filter(x => /\d{9,}/.test(x)).length; if (k > bc) { bc = k; best = i; } } if (best >= 0) c.ref = best; }
+  if (c.desc < 0) { let best = -1, bl = 12; for (let i = 0; i < n; i++) { if ([c.date, c.credit, c.ref, c.type].includes(i)) continue; const v = col(i); const avg = v.length ? v.reduce((a, x) => a + x.length, 0) / v.length : 0; if (avg > bl && ratio(i, isNum) < 0.3) { bl = avg; best = i; } } if (best >= 0) c.desc = best; }
+  return c;
+}
+function findHeader(rows) {
+  const dateRe = /date|\bdt\b/i, amtRe = /credit|deposit|amount|\bamt\b|\bcr\b|received|money\s*in|paid\s*in/i;
+  let hi = rows.findIndex(r => r.some(x => dateRe.test(x)) && r.some(x => amtRe.test(x)));
+  if (hi >= 0) return { hi, head: rows[hi].map(x => x.trim()), data: rows.slice(hi + 1) };
+  const first = rows.findIndex(r => r.some(x => stDate(x)) && r.some(x => /\d/.test(x) && stNum(x) !== 0 && !stDate(x)));
+  if (first < 0) return null;
+  const prev = first > 0 ? rows[first - 1] : null, w = Math.max(...rows.slice(first, first + 20).map(r => r.length));
+  const head = prev && prev.filter(x => x.trim()).length >= 2 ? prev.map(x => x.trim()) : Array.from({ length: w }, () => '');
+  return { hi: first - 1, head, data: rows.slice(first) };
+}
 async function viewStatement() {
   S.st = S.st || null; let accts = []; try { accts = ((await api('GET', 'settings')).settings.accounts) || []; } catch (e) {}
   return { active: '#/statement', html: `<div class="head"><div><h1>Bank statement check</h1><div class="muted">Drop a statement (CSV). Each online payment is matched by transaction ID and marked validated. Anything not found stays pending, never marked wrong.</div></div></div>
@@ -271,12 +303,20 @@ async function viewStatement() {
           const sh = sheets.find(x => x.rows.some(isHead)) || sheets[0]; rows = sh ? sh.rows : [];
           S.stHead = rows.slice(0, 25).map(r => r.join(',')).join('\n');
         } else { const txt = await f.text(); S.stHead = txt.split(/\r?\n/).slice(0, 25).join('\n'); rows = parseCSV(txt); }
-        let hi = rows.findIndex(r => r.some(c => /date|\bdt\b/i.test(c)) && r.some(c => /credit|deposit|amount|\bamt\b|\bcr\b|received|money\s*in|paid\s*in/i.test(c)));
-        if (hi < 0) { body.innerHTML = '<div class="note bad" style="margin-top:14px">Could not find the column headings. The file needs a Date column and a Credit (or Amount) column.</div>'; return; }
-        const head = rows[hi].map(x => x.trim()), data = rows.slice(hi + 1); S.st = { head, data, cols: guessCols(head) };
-        const sel = (k, label, req) => `<div class="field" style="flex:1 1 180px"><label for="c_${k}">${label}${req ? '' : ' <span class="opt">(optional)</span>'}</label><select id="c_${k}" class="in" data-col="${k}"><option value="-1">None</option>${head.map((h, i) => `<option value="${i}" ${S.st.cols[k] === i ? 'selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select></div>`;
-        body.innerHTML = `<h2 style="margin:18px 0 8px">Check the columns</h2><div class="row">${sel('date', 'Date', 1)}${sel('credit', 'Credit / deposit amount', 1)}${sel('ref', 'Reference', 0)}${sel('desc', 'Narration', 0)}</div><div class="muted" style="font-size:13px">If your statement has one Amount column plus a Credit/Debit type column, choose Amount as "Credit amount" and the type column below.</div><div class="row" style="margin-top:8px">${sel('type', 'Credit/Debit type', 0)}</div><div id="stprev"></div>`;
-        body.querySelectorAll('select[data-col]').forEach(s => s.addEventListener('change', () => { S.st.cols[s.dataset.col] = +s.value; prev(); }));
+        const fh = findHeader(rows);
+        if (!fh) { body.innerHTML = '<div class="note bad" style="margin-top:14px"><b>This file has no transactions we can read.</b> We looked for a date and an amount on each row and found none. Please upload the statement as it comes from your bank (CSV or Excel), with the transaction rows included.</div>'; return; }
+        const head = fh.head.map((h, i) => h || 'Column ' + (i + 1)), data = fh.data; S.st = { head, data, cols: refineCols(head, data, guessCols(fh.head)) };
+        const sel = (k, label, req) => `<div class="field" style="flex:1 1 180px"><label for="c_${k}">${label}${req ? ' <span style="color:#d33">*</span>' : ''}</label><select id="c_${k}" class="in" data-col="${k}"><option value="-1">${req ? 'Choose the column' : 'None'}</option>${head.map((h, i) => `<option value="${i}" ${S.st.cols[k] === i ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select></div>`;
+        const miss = []; if (S.st.cols.date < 0) miss.push('the <b>transaction date</b>'); if (S.st.cols.credit < 0) miss.push('the <b>amount</b> (money received / credit)');
+        const wire = () => body.querySelectorAll('select[data-col]').forEach(x => x.addEventListener('change', () => { S.st.cols[x.dataset.col] = +x.value; if (S.st.cols.date >= 0 && S.st.cols.credit >= 0) prev(); }));
+        if (miss.length) {
+          body.innerHTML = `<div class="note warn" style="margin-top:14px"><b>We could not find ${miss.join(' or ')} in this file.</b> Please upload the statement as downloaded from your bank, with the date and amount columns included. If they are in the file under another name, choose them below. Columns in your file: ${esc(head.join(', '))}.</div><div class="row" style="margin-top:10px">${S.st.cols.date < 0 ? sel('date', 'Which column is the transaction date?', 1) : ''}${S.st.cols.credit < 0 ? sel('credit', 'Which column is the amount received?', 1) : ''}</div><div id="stprev"></div>`;
+          wire();
+        } else {
+          body.innerHTML = `<div id="stprev"></div><div style="margin-top:10px"><a href="#" id="stchg" class="muted" style="font-size:13px">Something looks wrong? Change how the columns are read</a></div><div id="stcols" hidden><div class="row" style="margin-top:8px">${sel('date', 'Date', 1)}${sel('credit', 'Amount received', 1)}${sel('ref', 'Reference', 0)}${sel('desc', 'Narration', 0)}${sel('type', 'Credit or debit marker', 0)}</div></div>`;
+          document.getElementById('stchg').addEventListener('click', ev => { ev.preventDefault(); document.getElementById('stcols').hidden = false; ev.target.hidden = true; });
+          wire();
+        }
         prev();
       }
       function credits() {
@@ -294,6 +334,7 @@ async function viewStatement() {
         return out;
       }
       function prev() {
+        if (S.st.cols.date < 0 || S.st.cols.credit < 0) return;
         const cr = credits(); const box = document.getElementById('stprev');
         if (!cr.length) { const c = S.st.cols, withDate = S.st.data.filter(r => stDate(r[c.date])).length, withAmt = S.st.data.filter(r => c.credit >= 0 && stNum(r[c.credit]) > 0).length; box.innerHTML = `<div class="note warn" style="margin-top:14px"><b>No credits found with these columns.</b> The file has ${S.st.data.length} rows: ${withDate} with a readable date, ${withAmt} with an amount in the chosen credit column. ${withDate === 0 ? 'Pick the Date column that holds the transaction date.' : withAmt === 0 ? 'Pick the column that holds the money received (credit / deposit). If your bank has one Amount column and a Credit/Debit column, choose Amount as the credit and the other as the type.' : 'Credits are rows where the type is not Debit.'}</div>`; return; }
         const ds = cr.map(x => x.date).sort();

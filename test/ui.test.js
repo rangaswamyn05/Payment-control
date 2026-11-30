@@ -175,6 +175,16 @@ fs.mkdirSync('/tmp/pcshots', { recursive: true });
     await pgB.fill('#fb_t', 'Amount box would not accept my number'); await pgB.setInputFiles('#fbz input', [{ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') }, { name: 'b.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') }]); await pgB.waitForFunction(() => document.querySelectorAll('#fbthumbs img').length === 2); ok('several screenshots can be added to feedback', true); await pgB.close(); }
   // ---- Kotak style statement: one Amount column with a Dr / Cr type column (and a second Dr / Cr after Balance)
   { const pgK = await newPage(1100, 800); await login(pgK, 'owner'); await pgK.goto(base + '/#/statement'); await pgK.waitForSelector('#sf'); await pgK.setInputFiles('#sf input', __dirname + '/fixtures/kotak.csv'); await pgK.waitForSelector('text=Found 3 credits'); ok('Kotak statement: Amount + Dr/Cr columns read, only credits counted (3 of 5)', true); ok('credit column is Amount, type column is the first Dr / Cr', (await pgK.locator('#c_credit option:checked').textContent()) === 'Amount'); await pgK.close(); }
+  // ---- any statement layout: no column step unless something mandatory is missing
+  { const pgS = await newPage(1100, 800); await login(pgS, 'owner');
+    const tryCsv = async (name, csv) => { await pgS.goto(base + '/#/statement'); await pgS.waitForSelector('#sf'); await pgS.setInputFiles('#sf input', { name, mimeType: 'text/csv', buffer: Buffer.from(csv) }); };
+    await tryCsv('a.csv', 'Txn Date,Narration,Withdrawal Amt.,Deposit Amt.,Closing Balance\n01/11/2026,UPI/X/111122223333/pay,,5000.00,9000\n02/11/2026,ATM,1000.00,,8000\n03/11/2026,NEFT/Y,,2500.50,10500.50\n');
+    await pgS.waitForSelector('text=Found 2 credits'); ok('separate Debit / Credit columns read with no column step', (await pgS.locator('#c_credit').isVisible()) === false);
+    await tryCsv('b.csv', '15 Nov 2026,UPI-629999111122,Rent from tenant,"12,500.00",CR\n16 Nov 2026,IMPS-1,Vendor,"3,000.00",DR\n17 Nov 2026,UPI-629999111133,Advance,"1,00,000.00",CR\n');
+    await pgS.waitForSelector('text=Found 2 credits'); ok('file with no headings: date, amount and CR/DR found from the data', true);
+    await tryCsv('c.csv', 'Date,Description,Balance\n01/11/2026,Opening,1000\n02/11/2026,Something,2000\n');
+    await pgS.waitForSelector('text=We could not find'); ok('missing amount: says exactly what is missing', /We could not find the amount/.test(await pgS.textContent('main')), (await pgS.textContent('main')).slice(0, 300));
+    await pgS.close(); }
   // ---- uploader can edit their own payment from the dashboard list
   { const pgE = await newPage(1100, 800); await login(pgE, 'uploader'); await pgE.goto(base + '/#/mine'); await pgE.waitForSelector('[data-act=editPay]'); ok('uploader sees an Edit button on a payment not yet validated', (await pgE.locator('[data-act=editPay]').count()) > 0);
     await pgE.locator('[data-act=editPay]').first().click(); await pgE.waitForSelector('#fb_amount'); ok('edit form opens with the amount filled', (await pgE.inputValue('#fb_amount')).length > 0); await pgE.click('[data-x=no]'); await pgE.close(); }
