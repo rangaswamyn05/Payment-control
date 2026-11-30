@@ -242,11 +242,12 @@ function guessCols(head) {
   const find = (re, not) => head.findIndex(h => re.test(h) && !(not && not.test(h)));
   const typeRe = /cr\s*\/\s*dr|dr\s*\/\s*cr|credit\s*\/\s*debit|debit\s*\/\s*credit|^\s*(dr|cr|txn|transaction)?\s*type\s*$/i;
   const type = find(typeRe);
+  const isType = h => typeRe.test(h);
   const bal = /balance|\bbal\b/i;
   let date = find(/(txn|tran|transaction|posting)\w*\s*date|^date$|^date\b/i); if (date < 0) date = find(/date|\bdt\b/i);
-  let credit = head.findIndex((h, i) => i !== type && /credit|deposit|\bcr\b|received|money in/i.test(h) && !/debit|withdraw/i.test(h) && !bal.test(h));
-  if (credit < 0) credit = head.findIndex((h, i) => i !== type && /(withdraw|debit).*(deposit|credit)|(deposit|credit).*(withdraw|debit)/i.test(h));
-  if (credit < 0) credit = head.findIndex((h, i) => i !== type && /amount|\bamt\b/i.test(h) && !bal.test(h) && !/debit|withdraw/i.test(h));
+  let credit = head.findIndex((h, i) => !isType(h) && /credit|deposit|\bcr\b|received|money in/i.test(h) && !/debit|withdraw/i.test(h) && !bal.test(h));
+  if (credit < 0) credit = head.findIndex((h, i) => !isType(h) && /(withdraw|debit).*(deposit|credit)|(deposit|credit).*(withdraw|debit)/i.test(h));
+  if (credit < 0) credit = head.findIndex((h, i) => !isType(h) && /amount|\bamt\b/i.test(h) && !bal.test(h) && !/debit|withdraw/i.test(h));
   return { date, desc: find(/narration|description|particulars|remarks|details/i), ref: find(/ref|chq|cheque|utr|transaction id|txn id|\btxn\b/i, /date/i), credit, debit: find(/debit|withdraw|\bdr\b/i, typeRe), amount: -1, type, time: find(/^\s*(txn |tran |transaction )?time\s*$/i) };
 }
 async function viewStatement() {
