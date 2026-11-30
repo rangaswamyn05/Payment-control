@@ -164,7 +164,7 @@ fs.mkdirSync('/tmp/pcshots', { recursive: true });
     }
     await pg.goto(base + '/#/statement'); await pg.waitForSelector('#sf'); await pg.setInputFiles('#sf input', { name: 's.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') }); await pg.waitForSelector('text=PDF statements are not supported yet'); ok('PDF statement gets a clear message, nothing breaks', true); }
   await pg.goto(base + '/#/builder'); await pg.waitForSelector('h1:has-text("Builder")');
-  ok('builder page shows all businesses, the reader numbers and feedback', /How the reader is doing/.test(await pg.textContent('main')) && /All feedback/.test(await pg.textContent('main')));
+  ok('builder page shows all businesses, the reader numbers and feedback', /Reading screenshots/.test(await pg.textContent('main')) && /All feedback/.test(await pg.textContent('main')));
   await pg.screenshot({ path: '/tmp/pcshots/builder.png' });
   await pg.close();
 
