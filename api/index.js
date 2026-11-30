@@ -240,7 +240,7 @@ async function getSettings() {
     connectors: { api: { enabled: false, url: '', key: '', ...((s.connectors && s.connectors.api) || {}), fields: pickCols(s.connectors && s.connectors.api && s.connectors.api.fields, API_FIELDS, API_DEFAULT) }, extra: (s.connectors && Array.isArray(s.connectors.extra) ? s.connectors.extra : []).slice(0, 5) },
     storage: STORAGE.includes(s.storage) ? s.storage : 'app',
     orderIdMode: s.orderIdMode === 'auto' ? 'auto' : 'own',
-    business: { name: '', taxId: '', taxNA: false, noInvoice: false, invoiceAns: '', invoiceMode: '', address: '', contact: '', gstRate: '', gstMode: '', gstPct: '', kind: '', industry: '', ...(s.business || {}) },
+    business: { name: '', taxId: '', taxNA: false, noInvoice: false, invoiceAns: '', invoiceMode: '', address: '', contact: '', gstRate: '', gstMode: '', gstPct: '', kind: '', industry: '', hsn: '', pan: '', payTerms: '', taxType: '', ...(s.business || {}) },
     customerFields: Array.isArray(s.customerFields) ? s.customerFields.filter(f => f && f.label && !/use\s*sample|sample\s*below/i.test(f.label)) : [],
     limits: { singlePayment: 0, collectionThreshold: 0, ...(s.limits || {}) },
     sheet: { id: String((s.sheet && s.sheet.id) || '').slice(0, 80), cols: { payments: pickCols(s.sheet && s.sheet.cols && s.sheet.cols.payments, PAY_COLS, PAY_DEFAULT), orders: pickCols(s.sheet && s.sheet.cols && s.sheet.cols.orders, ORD_COLS, ORD_DEFAULT) } },
@@ -400,15 +400,17 @@ async function applyAdjust(me, o, r, settings) {
 
 
 // Columns, in the sample's own order and words, filled from what we know about the payment.
-function styledCols(sty) {
+function styledCols(sty, b) {
+  b = b || {};
   const out = [], seen = new Set(), add = (k, h, r) => { if (!seen.has(k)) { seen.add(k); out.push({ k, h, r: !!r }); } };
   for (const c of sty.columns || []) { const x = String(c).toLowerCase();
     if (/descr|particular|item|product|service/.test(x)) add('desc', c);
+    else if (/hsn|sac/.test(x)) add('hsn', c);
     else if (/qty|quantity/.test(x)) add('qty', c, 1);
     else if (/rate|price/.test(x)) add('rate', c, 1);
     else if (/taxable/.test(x)) add('net', c, 1);
-    else if (/cgst/.test(x)) add('cgst', c, 1);
-    else if (/sgst|utgst/.test(x)) add('sgst', c, 1);
+    else if (/cgst/.test(x)) { if (b.taxType === 'inter') add('igst', 'IGST', 1); else add('cgst', c, 1); }
+    else if (/sgst|utgst/.test(x)) { if (b.taxType !== 'inter') add('sgst', c, 1); }
     else if (/igst/.test(x)) add('igst', c, 1);
     else if (/^(gst|tax)$/.test(x)) add('gst', c, 1);
     else if (/amount|total/.test(x)) add('amt', c, 1); }
@@ -416,14 +418,14 @@ function styledCols(sty) {
   if (!seen.has('amt')) add('amt', 'Amount', 1);
   return out;
 }
-function styledRow(cols, o, p, s) {
+function styledRow(cols, o, p, s, b) {
   const d = (o.item ? o.item + ' - ' : 'Payment against order ' + o.code + ' - ') + String(p.date || '').slice(0, 10) + ' (' + p.mode + ')';
-  const half = r2(s.gst / 2), v = { desc: d, qty: '1', rate: inr(s.net), net: inr(s.net), cgst: s.gst ? inr(half) : '-', sgst: s.gst ? inr(r2(s.gst - half)) : '-', igst: '-', gst: s.gst ? inr(s.gst) : '-', amt: inr(s.tot) };
+  const half = r2(s.gst / 2), v = { desc: d, qty: '1', rate: inr(s.net), net: inr(s.net), cgst: s.gst ? inr(half) : '-', sgst: s.gst ? inr(r2(s.gst - half)) : '-', igst: s.gst ? inr(s.gst) : '-', hsn: (b && b.hsn) || '-', gst: s.gst ? inr(s.gst) : '-', amt: inr(s.tot) };
   return cols.map(c => v[c.k]);
 }
 function styledTotals(cols, sp) {
   const t = { net: r2(sp.reduce((a, x) => a + x.net, 0)), gst: r2(sp.reduce((a, x) => a + x.gst, 0)), tot: r2(sp.reduce((a, x) => a + x.tot, 0)) };
-  return cols.map((c, i) => i === 0 ? 'Total' : c.k === 'net' ? inr(t.net) : c.k === 'amt' ? inr(t.tot) : c.k === 'gst' ? inr(t.gst) : c.k === 'cgst' ? inr(r2(t.gst / 2)) : c.k === 'sgst' ? inr(r2(t.gst - r2(t.gst / 2))) : '');
+  return cols.map((c, i) => i === 0 ? 'Total' : c.k === 'net' ? inr(t.net) : c.k === 'amt' ? inr(t.tot) : c.k === 'gst' || c.k === 'igst' ? inr(t.gst) : c.k === 'cgst' ? inr(r2(t.gst / 2)) : c.k === 'sgst' ? inr(r2(t.gst - r2(t.gst / 2))) : '');
 }
 function inWords(n) {
   n = Math.round(n); if (!(n >= 0) || n > 999999999) return '';
@@ -446,12 +448,12 @@ function invoiceHtml(o, v, inv, settings, pays, single) {
   const tn = r2(sp.reduce((a, x) => a + x.net, 0)), tg = r2(sp.reduce((a, x) => a + x.gst, 0)), tt = r2(sp.reduce((a, x) => a + x.tot, 0));
   const extra = settings.customerFields.map(f => `<div>${esc(f.label)}: ${esc((o.customerExtra || {})[f.key] || '')}</div>`).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(inv.no)}</title><style>body{font:15px system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 20px;color:#111}h1{font-size:22px;margin:0}table{width:100%;border-collapse:collapse;margin:14px 0}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}.r{text-align:right}.big{font-size:18px;font-weight:700}@media print{.np{display:none}}</style></head><body>
-<div style="display:flex;justify-content:space-between"><div><h1>${esc(b.name || settings.businessName || 'Invoice')}</h1><div>${esc(b.address)}</div><div>${esc(b.contact)}</div><div>${b.taxNA ? '' : 'GST / Tax no: ' + esc(b.taxId)}</div></div><div style="text-align:right"><div class="big">${esc(sty.title || 'Invoice')} ${esc(inv.no)}</div><div>${esc(String(inv.created || '').slice(0, 10))}</div></div></div>
+<div style="display:flex;justify-content:space-between"><div><h1>${esc(b.name || settings.businessName || 'Invoice')}</h1><div>${esc(b.address)}</div><div>${esc(b.contact)}</div><div>${b.taxNA ? '' : 'GST / Tax no: ' + esc(b.taxId)}</div>${b.pan ? '<div>PAN: ' + esc(b.pan) + '</div>' : ''}</div><div style="text-align:right"><div class="big">${esc(sty.title || 'Invoice')} ${esc(inv.no)}</div><div>${esc(String(inv.created || '').slice(0, 10))}</div></div></div>
 <hr><div><b>${esc(sty.billTo ? sty.billTo.replace(/^./, c => c.toUpperCase()) : 'Bill to')}:</b> ${esc(o.customer)}</div>${extra}<div>Phone: ${esc(o.phone || '')}</div><div>Order: ${esc(o.code)}</div>${o.item ? `<div>Product / service: <b>${esc(o.item)}</b>${o.units ? ' &times; ' + esc(String(o.units)) + ' unit' + (o.units === 1 ? '' : 's') : ''}</div>` : ''}
-${(sty.columns || []).length >= 3 ? (() => { const sc = styledCols(sty); return `<table><tr>${sc.map(c => `<th class="${c.r ? 'r' : ''}">${esc(c.h)}</th>`).join('')}</tr>${live.map((p, i) => `<tr>${styledRow(sc, o, p, sp[i]).map((x, j) => `<td class="${sc[j].r ? 'r' : ''}">${esc(x)}</td>`).join('')}</tr>`).join('')}<tr>${styledTotals(sc, sp).map((x, j) => `<td class="${sc[j].r ? 'r' : ''}"><b>${esc(x)}</b></td>`).join('')}</tr></table>${sty.amountWords ? `<div style="font-size:13px">${esc(wordsLine(tt))}</div>` : ''}`; })() : `<table><tr><th>Date</th><th>Mode</th><th class="r">Amount before GST</th><th class="r">GST</th><th class="r">Total</th></tr>${rows}<tr><td colspan="2"><b>Total</b></td><td class="r"><b>${esc(inr(tn))}</b></td><td class="r"><b>${esc(inr(tg))}</b></td><td class="r"><b>${esc(inr(tt))}</b></td></tr></table>`}
+${(sty.columns || []).length >= 3 ? (() => { const sc = styledCols(sty, b); return `<table><tr>${sc.map(c => `<th class="${c.r ? 'r' : ''}">${esc(c.h)}</th>`).join('')}</tr>${live.map((p, i) => `<tr>${styledRow(sc, o, p, sp[i], b).map((x, j) => `<td class="${sc[j].r ? 'r' : ''}">${esc(x)}</td>`).join('')}</tr>`).join('')}<tr>${styledTotals(sc, sp).map((x, j) => `<td class="${sc[j].r ? 'r' : ''}"><b>${esc(x)}</b></td>`).join('')}</tr></table>${sty.amountWords ? `<div style="font-size:13px">${esc(wordsLine(tt))}</div>` : ''}`; })() : `<table><tr><th>Date</th><th>Mode</th><th class="r">Amount before GST</th><th class="r">GST</th><th class="r">Total</th></tr>${rows}<tr><td colspan="2"><b>Total</b></td><td class="r"><b>${esc(inr(tn))}</b></td><td class="r"><b>${esc(inr(tg))}</b></td><td class="r"><b>${esc(inr(tt))}</b></td></tr></table>`}
 <table><tr><td>Order total</td><td class="r big">${esc(inr(o.total))}</td></tr><tr><td>${single ? 'Paid up to this payment' : (sty.paidLabel ? sty.paidLabel.replace(/^./, c => c.toUpperCase()) + ' so far' : 'Paid so far')}</td><td class="r">${esc(inr(v.collected))}</td></tr><tr><td>Balance</td><td class="r big">${esc(inr(v.outstanding))}</td></tr></table>
-${(sty.footer || []).map(l => `<div style="color:#444;font-size:13px;margin-top:4px">${esc(l)}</div>`).join('')}
-<p class="np"><button onclick="print()">Print or save as PDF</button></p></body></html>`;
+${[...(b.payTerms ? ['Payment terms: ' + b.payTerms] : []), ...(sty.footer || [])].map(l => `<div style="color:#444;font-size:13px;margin-top:4px">${esc(l)}</div>`).join('')}
+<p class="np" style="display:flex;gap:10px;flex-wrap:wrap"><a href="" id="dl" style="background:#1a56db;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Download PDF</a><button onclick="print()" style="padding:10px 18px;border-radius:8px;border:1px solid #bbb;background:#fff;font-weight:600;cursor:pointer">Print</button></p><script>document.getElementById('dl').href=location.pathname+location.search.replace(/[?&]format=pdf/,'')+(location.search?'&':'?')+'format=pdf'</script></body></html>`;
 }
 
 // Same invoice as invoiceHtml, drawn as a real PDF file (A4, built-in Helvetica; the rupee sign prints as "Rs.").
@@ -470,6 +472,7 @@ function invoicePdf(o, v, inv, settings, pays, single) {
   wrapPut(b.name || settings.businessName || 'Invoice', 18, { bold: true });
   if (b.address) wrapPut(b.address, 10); if (b.contact) wrapPut(b.contact, 10);
   if (b.taxId && !b.taxNA) put('GST / Tax no: ' + b.taxId, 10);
+  if (b.pan) put('PAN: ' + b.pan, 10);
   d.text(R, hdrY + 4, (sty.title || 'Invoice') + ' ' + inv.no, 14, { bold: true, align: 'right' });
   d.text(R, hdrY + 24, String(inv.created || '').slice(0, 10), 10, { align: 'right', color: GREY });
   y = Math.max(y, hdrY + 44) + 6; d.line(L, y, R); y += 18;
@@ -479,12 +482,12 @@ function invoicePdf(o, v, inv, settings, pays, single) {
   if (o.item) put('Product / service: ' + o.item + (o.units ? ' x ' + o.units + ' unit' + (o.units === 1 ? '' : 's') : ''), 10, { bold: true });
   y += 8;
   if ((sty.columns || []).length >= 3) {
-    const sc = styledCols(sty), n = sc.length, descW = n <= 3 ? 250 : n === 4 ? 200 : 160, rest = (R - L - descW) / Math.max(1, n - 1);
+    const sc = styledCols(sty, b), n = sc.length, descW = n <= 3 ? 250 : n === 4 ? 200 : 160, rest = (R - L - descW) / Math.max(1, n - 1);
     const xs = sc.map((c, i) => i === 0 ? L : (L + descW + rest * i)), cell = (i, t, size, o2) => { const c = sc[i]; if (c.r) d.text(i === 0 ? L : L + descW + rest * i, y, t, size, { ...o2, align: 'right' }); else d.text(xs[i], y, i === 0 && size === 10 ? (d.wrap(t, size, descW - 8)[0] || '') : t, size, o2); };
     const hd = () => { d.line(L, y - 12, R, 0.8, 0.5); sc.forEach((c, i) => { if (c.r) d.text(L + descW + rest * (i + 1) - 4, y, c.h, 8, { bold: true, align: 'right' }); else d.text(xs[i], y, c.h, 8, { bold: true }); }); y += 8; d.line(L, y, R, 0.8, 0.5); y += 14; };
     const rw = (vals, bold) => sc.forEach((c, i) => { const t = String(vals[i] == null ? '' : vals[i]); if (c.r) d.text(L + descW + rest * (i + 1) - 4, y, t, 9, { bold, align: 'right' }); else d.text(xs[i], y, (d.wrap(t, 9, descW - 8, bold)[0] || ''), 9, { bold }); });
     hd();
-    live.forEach((p, i) => { if (y > 760) { d.page(); y = 56; hd(); } rw(styledRow(sc, o, p, sp[i])); y += 8; d.line(L, y, R, 0.4, 0.88); y += 14; });
+    live.forEach((p, i) => { if (y > 760) { d.page(); y = 56; hd(); } rw(styledRow(sc, o, p, sp[i], b)); y += 8; d.line(L, y, R, 0.4, 0.88); y += 14; });
     if (y > 700) { d.page(); y = 56; }
     rw(styledTotals(sc, sp), true); y += 22;
     if (sty.amountWords) { for (const ln of d.wrap(wordsLine(tt), 9, R - L)) { d.text(L, y, ln, 9); y += 13; } y += 8; }
@@ -505,7 +508,7 @@ function invoicePdf(o, v, inv, settings, pays, single) {
   }
   const kv = (k, val, big) => { d.text(L, y, k, big ? 12 : 10, { bold: big }); d.text(R, y, val, big ? 14 : 10, { bold: big, align: 'right' }); y += big ? 24 : 20; };
   kv('Order total', inr(o.total), true); kv(single ? 'Paid up to this payment' : 'Paid so far', inr(v.collected)); kv('Balance', inr(v.outstanding), true);
-  y += 6; for (const l of (sty.footer || [])) for (const ln of d.wrap(l, 9, R - L)) { d.text(L, y, ln, 9, { color: GREY }); y += 13; }
+  y += 6; for (const l of [...(b.payTerms ? ['Payment terms: ' + b.payTerms] : []), ...(sty.footer || [])]) for (const ln of d.wrap(l, 9, R - L)) { d.text(L, y, ln, 9, { color: GREY }); y += 13; }
   return d.build();
 }
 
@@ -649,7 +652,7 @@ async function route(req, res) {
       const inApi = (body.connectors && body.connectors.api) || {};
       if (inApi.url) { const bad = validateUrl(inApi.url); if (bad) throw new HttpErr(400, bad); }
       const bz = body.business || cur.business;
-      const biz = { name: String(bz.name || '').slice(0, 80), taxNA: !!bz.taxNA, noInvoice: !!bz.taxNA && !!bz.noInvoice, invoiceAns: bz.taxNA && (bz.invoiceAns === 'yes' || bz.invoiceAns === 'no') ? bz.invoiceAns : '', invoiceMode: bz.invoiceMode === 'order' || bz.invoiceMode === 'payment' ? bz.invoiceMode : '', taxId: String(bz.taxId || '').trim().slice(0, 30), address: String(bz.address || '').slice(0, 200), contact: String(bz.contact || '').slice(0, 120), gstRate: String(bz.gstRate || '').slice(0, 40), gstMode: bz.gstMode === 'incl' || bz.gstMode === 'excl' ? bz.gstMode : '', gstPct: bz.gstPct !== undefined && bz.gstPct !== '' && Number(bz.gstPct) >= 0 && Number(bz.gstPct) <= 100 ? String(Number(bz.gstPct)) : '', kind: String(bz.kind || '').slice(0, 40), industry: String(bz.industry || '').slice(0, 40) };
+      const biz = { name: String(bz.name || '').slice(0, 80), taxNA: !!bz.taxNA, noInvoice: !!bz.taxNA && !!bz.noInvoice, invoiceAns: bz.taxNA && (bz.invoiceAns === 'yes' || bz.invoiceAns === 'no') ? bz.invoiceAns : '', invoiceMode: bz.invoiceMode === 'order' || bz.invoiceMode === 'payment' ? bz.invoiceMode : '', taxId: String(bz.taxId || '').trim().slice(0, 30), address: String(bz.address || '').slice(0, 200), contact: String(bz.contact || '').slice(0, 120), gstRate: String(bz.gstRate || '').slice(0, 40), gstMode: bz.gstMode === 'incl' || bz.gstMode === 'excl' ? bz.gstMode : '', gstPct: bz.gstPct !== undefined && bz.gstPct !== '' && Number(bz.gstPct) >= 0 && Number(bz.gstPct) <= 100 ? String(Number(bz.gstPct)) : '', kind: String(bz.kind || '').slice(0, 40), industry: String(bz.industry || '').slice(0, 40), hsn: String(bz.hsn || '').trim().slice(0, 12), pan: String(bz.pan || '').trim().toUpperCase().slice(0, 12), payTerms: String(bz.payTerms || '').trim().slice(0, 120), taxType: bz.taxType === 'inter' || bz.taxType === 'intra' ? bz.taxType : '' };
       if (body.onboarded && Array.isArray(body.accounts) && !body.accounts.some(x => x && String(x.name || '').trim() && String(x.bank || '').trim() && /^\d{4}$/.test(String(x.last4 || '').trim()))) throw new HttpErr(400, 'Add at least one business bank account (name, bank and last 4 digits)');
       if (body.onboarded && !biz.taxNA && !biz.taxId) throw new HttpErr(400, 'Enter your GST or tax number, or tick that GST or tax is not applicable to your business');
       const cf = (Array.isArray(body.customerFields) ? body.customerFields : cur.customerFields).slice(0, 6).map(f => ({ label: String(f.label || '').trim().slice(0, 30) })).filter(f => f.label).map((f, i) => ({ label: f.label, key: 'f' + i + '_' + f.label.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) }));

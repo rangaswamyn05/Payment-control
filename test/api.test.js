@@ -510,6 +510,10 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
       ok('invoice numbers follow the sample format', il2.j.invoices.every(x => /^BP\/26\/\d{4}$/.test(x.no)), JSON.stringify(il2.j.invoices.map(x => x.no)));
       const hr = await fetch(base + '/api/invoices/' + encodeURIComponent(r0.code) + '?pay=' + encodeURIComponent(r0.paymentId) + '&t=' + ow); const ht = await hr.text();
       ok('invoice uses the sample columns and wording', hr.status === 200 && /<th[^>]*>Rate<\/th>/.test(ht) && /CGST/.test(ht) && /SGST/.test(ht) && /Amount in words: Indian Rupees/.test(ht) && /TAX INVOICE/i.test(ht) && ht.includes(r0.no));
+      { const cb = (await call('GET', 'settings', null, ow)).j.settings.business; const pu = await call('PUT', 'settings', { business: { ...cb, hsn: '998389', pan: 'abcde1234f', payTerms: 'Due within 7 days', taxType: 'inter' } }, ow); ok('owner answers the sample questions', pu.s === 200, JSON.stringify(pu.j).slice(0, 150));
+        const h2 = await (await fetch(base + '/api/invoices/' + encodeURIComponent(r0.code) + '?pay=' + encodeURIComponent(r0.paymentId) + '&t=' + ow)).text();
+        ok('invoice prints HSN, PAN, payment terms and IGST instead of CGST/SGST', h2.includes('998389') && h2.includes('ABCDE1234F') && h2.includes('Due within 7 days') && /<th[^>]*>IGST<\/th>/.test(h2) && !/<th[^>]*>SGST<\/th>/.test(h2));
+        ok('invoice page has clear Download PDF and Print buttons', /Download PDF/.test(h2) && />Print</.test(h2)); }
       const pr2 = await fetch(base + '/api/invoices/' + encodeURIComponent(r0.code) + '?format=pdf&pay=' + encodeURIComponent(r0.paymentId) + '&t=' + ow); const pb = Buffer.from(await pr2.arrayBuffer()); ok('PDF invoice builds with the sample columns', pr2.status === 200 && pb.slice(0, 4).toString() === '%PDF');
       await call('POST', 'invoice-style', { text: 'Invoice\nDescription Qty Rate Amount', imageId: sr.j.style.imageId }, ow); }
   { // backup, then start fresh (last, it empties everything)

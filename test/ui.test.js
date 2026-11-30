@@ -185,6 +185,8 @@ fs.mkdirSync('/tmp/pcshots', { recursive: true });
     await tryCsv('c.csv', 'Date,Description,Balance\n01/11/2026,Opening,1000\n02/11/2026,Something,2000\n');
     await pgS.waitForSelector('text=We could not find'); ok('missing amount: says exactly what is missing', /We could not find the amount/.test(await pgS.textContent('main')), (await pgS.textContent('main')).slice(0, 300));
     await pgS.close(); }
+  // ---- invoices screen: clear View and Download PDF buttons
+  { const pgI = await newPage(1100, 800); await login(pgI, 'owner'); await pgI.goto(base + '/#/invoices'); await pgI.waitForSelector('a:has-text("Download PDF")'); ok('invoices list has a View and a Download PDF button on each row', (await pgI.locator('a:has-text("View")').count()) > 0 && (await pgI.locator('a:has-text("Download PDF")').count()) > 0); await pgI.close(); }
   // ---- uploader can edit their own payment from the dashboard list
   { const pgE = await newPage(1100, 800); await login(pgE, 'uploader'); await pgE.goto(base + '/#/mine'); await pgE.waitForSelector('[data-act=editPay]'); ok('uploader sees an Edit button on a payment not yet validated', (await pgE.locator('[data-act=editPay]').count()) > 0);
     await pgE.locator('[data-act=editPay]').first().click(); await pgE.waitForSelector('#fb_amount'); ok('edit form opens with the amount filled', (await pgE.inputValue('#fb_amount')).length > 0); await pgE.click('[data-x=no]'); await pgE.close(); }
