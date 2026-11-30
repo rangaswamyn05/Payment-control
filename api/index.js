@@ -1289,14 +1289,27 @@ async function route(req, res) {
 
 
   // ----- builder view: every business's feedback and usage in one place (only the person who built the app)
-  if (a === 'builder' && m === 'GET') {
+  if (a === 'builder' && b === 'exclude' && m === 'POST') {
+    const me = await authed(req, url, 'owner');
+    if (!(await isBuilder(me))) throw new HttpErr(403, 'Only the builder can do this');
+    const body = await readBody(req), org = String(body.org || '');
+    if (!org || org === 'main') throw new HttpErr(400, 'Pick another business');
+    const row = (await db.allGlobal('settings')).find(st => st.id === 'main_' + org);
+    if (!row) throw new HttpErr(404, 'Business not found');
+    db.setOrg(org); await saveSettings({ excludedFromBuilder: !!body.exclude }); db.setOrg(me.orgId);
+    return send(res, 200, { ok: true });
+  }
+  if (a === 'builder' && !b && m === 'GET') {
     const me = await authed(req, url, 'owner');
     if (!(await isBuilder(me))) throw new HttpErr(403, 'Only the builder can see this');
     const [users0, orders0, pays0, reqs0, sets0] = await Promise.all(['users', 'orders', 'payments', 'requests', 'settings'].map(t => db.allGlobal(t)));
     const orgOf = r => r.orgId || 'main';
-    const demoOrgs = new Set(sets0.filter(st => st.demoOrg).map(st => String(st.id).replace(/^main_/, '')));
+    const isTestName = st => /\btest\b/i.test(((st.business && st.business.name) || st.businessName || ''));
+    const hiddenSets = sets0.filter(st => !st.demoOrg && st.id !== 'main' && (st.excludedFromBuilder === true || (st.excludedFromBuilder !== false && isTestName(st))));
+    const hiddenList = hiddenSets.map(st => ({ org: String(st.id).replace(/^main_/, ''), name: (st.business && st.business.name) || st.businessName || '(no name)' }));
+    const demoOrgs = new Set([...sets0.filter(st => st.demoOrg).map(st => String(st.id).replace(/^main_/, '')), ...hiddenList.map(h => h.org)]);
     const skipDemo = rows => rows.filter(r => !demoOrgs.has(orgOf(r)));
-    const users = skipDemo(users0), orders = skipDemo(orders0), pays = skipDemo(pays0), reqs = skipDemo(reqs0), sets = sets0.filter(st => !st.demoOrg);
+    const users = skipDemo(users0), orders = skipDemo(orders0), pays = skipDemo(pays0), reqs = skipDemo(reqs0), sets = sets0.filter(st => !st.demoOrg && !demoOrgs.has(st.id === 'main' ? 'main' : String(st.id).replace(/^main_/, '')));
     const nameOf = {}; for (const st of sets) { const o = st.id === 'main' ? 'main' : String(st.id).replace(/^main_/, ''); nameOf[o] = (st.business && st.business.name) || st.businessName || ''; }
     const orgs = [...new Set([...users.map(orgOf), ...sets.map(st => st.id === 'main' ? 'main' : String(st.id).replace(/^main_/, ''))])];
     const median = a => { const x = a.filter(n => n > 0).sort((p, q) => p - q); return x.length ? x[Math.floor(x.length / 2)] : 0; };
@@ -1316,14 +1329,14 @@ async function route(req, res) {
     const pct = (n, d) => d ? Math.round(n * 1000 / d) / 10 : null;
     const live = pays.filter(p => p.status !== 'rejected'), shot = live.filter(p => p.mode !== 'cash'), autoV = shot.filter(p => p.verifyMethod === 'statement' && p.status === 'verified');
     const usedOrgs = orgs.filter(o => orders.some(x => orgOf(x) === o) && live.some(p => orgOf(p) === o));
-    const vh = autoV.map(p => (Date.parse(p.verifiedAt) - Date.parse(p.created || p.date)) / 3600000).filter(h => h >= 0 && isFinite(h));
+    const vh = autoV.map(p => (Date.parse(p.verifiedAt) - Date.parse(p.created || p.date)) / 60000).filter(h => h >= 0 && isFinite(h));
     const editN = real.reduce((n, p) => n + (p.edited || []).length, 0);
     const score = {
       onboarded: orgs.length, used: usedOrgs.length, payments: live.length, screenshotPayments: shot.length, autoValidated: autoV.length,
       autoPct: shot.length ? Math.round(autoV.length * 1000 / shot.length) / 10 : null,
       fieldAccuracyPct: real.length ? Math.round((1 - editN / (real.length * 6)) * 1000) / 10 : null,
       fullyCorrectPct: real.length ? Math.round(real.filter(p => !(p.edited || []).length).length * 1000 / real.length) / 10 : null,
-      medianValidateHrs: vh.length ? Math.round(median(vh.map(h => h + 0.0001)) * 10) / 10 : null, validateN: vh.length,
+      medianValidateMin: vh.length ? Math.round(median(vh.map(h => h + 0.0001))) : null, validateN: vh.length,
     };
     const metrics = {
       score, screenshots: real.length, timed: timed.length, medianReadSec: Math.round(median(timed.map(p => p.readMs)) / 100) / 10,
@@ -1333,7 +1346,7 @@ async function route(req, res) {
       statementChecked: judged.length, statementMatched: judged.filter(p => p.verifyMethod === 'statement').length, statementMatchPct: pct(judged.filter(p => p.verifyMethod === 'statement').length, judged.length),
     };
     const fb = reqs.filter(r => r.kind === 'idea').reverse().map(r => ({ id: r.id, business: nameOf[orgOf(r)] || '(no name)', by: r.by, role: r.byRole || '', type: r.type, label: r.label || '', rating: r.rating || '', text: r.text, manualSteps: r.manualSteps || '', created: r.created, status: r.status }));
-    return send(res, 200, { businesses, metrics, feedback: fb, ups: fb.filter(f => f.rating === 'up').length, downs: fb.filter(f => f.rating === 'down').length });
+    return send(res, 200, { businesses, hidden: hiddenList, metrics, feedback: fb, ups: fb.filter(f => f.rating === 'up').length, downs: fb.filter(f => f.rating === 'down').length });
   }
 
   // ----- audit log
