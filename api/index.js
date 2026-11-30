@@ -1401,6 +1401,7 @@ async function route(req, res) {
 
   // ----- bank statement matching
   if (a === 'statement' && m === 'POST') {
+    const stT0 = Date.now();
     const me = await authed(req, url, 'manager');
     const body = await readBody(req);
     const rows = (Array.isArray(body.rows) ? body.rows : []).map(r => ({ date: String(r.date || '').slice(0, 10), time: /^\d{1,2}:\d{2}$/.test(String(r.time || '')) ? String(r.time).padStart(5, '0') : '', amount: r2(r.amount), ref: String(r.ref || '').slice(0, 120), desc: String(r.desc || '').slice(0, 200) })).filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date) && r.amount > 0);
@@ -1444,7 +1445,7 @@ async function route(req, res) {
     }
     for (const p of sorted) {
       if (p._m) {
-        await db.update('payments', p.id, { ...(acct ? { accountId: acct.id } : {}), status: 'verified', reason: '', verifyMethod: 'statement', stmtUnableAt: '', verifiedBy: me.name, verifiedAt: new Date().toISOString(), accountProof: acctProof, verifyNote: 'Matched on ' + p._m.how + ' with statement credit dated ' + rows[p._m.i].date + '. ' + matchChecks(p, rows[p._m.i]) });
+        await db.update('payments', p.id, { ...(acct ? { accountId: acct.id } : {}), status: 'verified', reason: '', verifyMethod: 'statement', stmtUnableAt: '', stmtMatchMs: Date.now() - stT0, verifiedBy: me.name, verifiedAt: new Date().toISOString(), accountProof: acctProof, verifyNote: 'Matched on ' + p._m.how + ' with statement credit dated ' + rows[p._m.i].date + '. ' + matchChecks(p, rows[p._m.i]) });
         await audit(me, 'payment_verified_statement', 'payment', p.id, `${p.orderCode} ${p.amount} matched on ${p._m.how}`);
         matched.push({ id: p.id, orderCode: p.orderCode, amount: p.amount, how: p._m.how });
         await runConnectors('verified', { ...p, status: 'verified' }, allOrders.find(o => o.code === p.orderCode) || { code: p.orderCode }, me);
@@ -1511,14 +1512,14 @@ async function route(req, res) {
     const pct = (n, d) => d ? Math.round(n * 1000 / d) / 10 : null;
     const live = pays.filter(p => p.status !== 'rejected'), shot = live.filter(p => p.mode !== 'cash'), autoV = shot.filter(p => p.verifyMethod === 'statement' && p.status === 'verified');
     const usedOrgs = orgs.filter(o => orders.some(x => orgOf(x) === o) && live.some(p => orgOf(p) === o));
-    const vh = autoV.map(p => (Date.parse(p.verifiedAt) - Date.parse(p.created || p.date)) / 60000).filter(h => h >= 0 && isFinite(h));
+    const vh = autoV.filter(p => p.stmtMatchMs >= 0).map(p => p.stmtMatchMs / 1000);
     const editN = real.reduce((n, p) => n + (p.edited || []).length, 0);
     const score = {
       onboarded: orgs.length, used: usedOrgs.length, payments: live.length, screenshotPayments: shot.length, autoValidated: autoV.length,
       autoPct: shot.length ? Math.round(autoV.length * 1000 / shot.length) / 10 : null,
       fieldAccuracyPct: real.length ? Math.round((1 - editN / (real.length * 6)) * 1000) / 10 : null,
       fullyCorrectPct: real.length ? Math.round(real.filter(p => !(p.edited || []).length).length * 1000 / real.length) / 10 : null,
-      medianValidateMin: vh.length ? Math.round(median(vh.map(h => h + 0.0001))) : null, validateN: vh.length,
+      medianValidateSec: vh.length ? Math.round(median(vh.map(h => h + 0.0001)) * 10) / 10 : null, validateN: vh.length,
     };
     const metrics = {
       score, screenshots: real.length, timed: timed.length, medianReadSec: Math.round(median(timed.map(p => p.readMs)) / 100) / 10,
