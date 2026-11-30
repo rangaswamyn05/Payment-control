@@ -77,6 +77,8 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   r = await call('GET', 'orders/DEMO-1001', null, mg); ok('order: 5000 validated, 30000 not validated, note says unable to validate', r.j.order.validated === 5000 && r.j.order.notValidated === 30000 && r.j.order.validation === 'unable' && r.j.order.flaggedCount === 0 && /Unable to validate/.test(r.j.order.validationNote), JSON.stringify(r.j.order));
   r = await call('POST', 'statement', { rows: [{ date: '2026-11-25', amount: 30000, ref: 'T2611251118ABC', desc: 'UPI' }] }, mg);
   ok('a later statement clears the pending item', r.j.matched.length === 1);
+  { const il = await call('GET', 'invoices', null, ow); ok('statement-validated payments are listed as invoices', il.j.invoices.length > 0, JSON.stringify(il.j).slice(0, 200));
+    for (const row of il.j.invoices.slice(0, 5)) { const rr = await fetch(base + '/api/invoices/' + encodeURIComponent(row.code) + '?p=' + encodeURIComponent(row.paymentId) + '&t=' + ow); ok('invoice link opens for ' + row.no, rr.status === 200, rr.status + ' ' + (await rr.text()).slice(0, 120)); } }
   r = await call('GET', 'orders/DEMO-1001', null, mg); ok('order fully system validated', r.j.order.validated === 35000 && r.j.order.validation === 'validated');
 
   // cash and approvals

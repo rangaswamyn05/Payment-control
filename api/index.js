@@ -1157,13 +1157,18 @@ async function route(req, res) {
   if (a === 'invoices' && b && m === 'GET') {
     const me = await authed(req, url, 'uploader');
     await ensureInvoices(me);
-    const o = (await db.all('orders')).find(x => lc(x.code) === lc(b));
-    const inv = (await db.all('invoices')).find(i => o && i.orderCode === o.code);
-    if (!o || !inv) throw new HttpErr(404, 'No invoice for this order yet');
-    const pays = (await db.all('payments')).filter(p => p.orderCode === o.code);
+    const pid = url.searchParams.get('p'), same = (x, y) => lc(String(x || '').trim()) === lc(String(y || '').trim());
+    const pay1 = pid ? await db.get('payments', pid) : null;
+    const allOrders = await db.all('orders');
+    const o = (pay1 && allOrders.find(x => same(x.code, pay1.orderCode))) || allOrders.find(x => same(x.code, b));
+    if (!o) throw new HttpErr(404, 'No invoice for this order yet');
+    let inv = (await db.all('invoices')).find(i => same(i.orderCode, o.code));
+    if (!inv && !((await getSettings()).business || {}).noInvoice && ['open', 'closed'].includes(o.status)) inv = await db.insert('invoices', { orderCode: o.code, no: 'INV-' + o.code, generatedBy: o.approvedBy || 'System' });
+    if (!inv) throw new HttpErr(404, 'No invoice for this order yet');
+    const pays = (await db.all('payments')).filter(p => same(p.orderCode, o.code));
     if (RANK[me.role] < RANK.manager && o.createdById !== me.id && !pays.some(p => p.createdBy === me.id)) throw new HttpErr(403, 'You can only open invoices for orders you worked on');
-    const st = await getSettings(), pid = url.searchParams.get('p'), one = pid ? pays.find(x => x.id === pid && VERIFIED.includes(x.status)) : null;
-    if (pid && !one) throw new HttpErr(404, 'The invoice is created once the payment is validated');
+    const st = await getSettings(), one = pid ? pays.find(x => x.id === pid && VERIFIED.includes(x.status)) : null;
+    if (pid && !one) throw new HttpErr(404, pay1 ? `This payment is "${pay1.status}", not validated yet. Its invoice is created once the payment is validated.` : 'Payment not found');
     let args;
     if (one) { const upto = pays.filter(x => x.status !== 'rejected' && (x.seq || 0) <= (one.seq || 0)); args = [o, orderView(o, upto), { ...inv, no: inv.no + '-' + (one.seq || 1) }, st, [one], true]; }
     else args = [o, orderView(o, pays), inv, st, pays];
