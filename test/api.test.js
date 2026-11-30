@@ -389,6 +389,9 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     ok('auto-approve: statement matched the payment', sr.s === 200 && sr.j.matched.length === 1, JSON.stringify(sr.j));
     ok('auto-approve: order is approved after validation', (await stOf()).status === 'open');
     ok('auto-approve: invoice created immediately', (await call('GET', 'orders/AA-1', null, ow)).j.invoice === true);
+    { const il = await call('GET', 'invoices', null, ow); ok('invoices list: validated payment has an invoice row', il.s === 200 && il.j.invoices.some(i => i.code === 'AA-1' && /^INV-AA-1/.test(i.no) && i.amount === 777), JSON.stringify(il.j).slice(0, 300));
+      const ul = await call('GET', 'invoices', null, ua); ok('invoices list: uploader sees their own order invoice', ul.s === 200 && ul.j.invoices.some(i => i.code === 'AA-1'));
+      const pidv = il.j.invoices.find(i => i.code === 'AA-1').paymentId; const pr = await fetch(base + '/api/invoices/AA-1?format=pdf&p=' + pidv + '&t=' + ua); ok('uploader downloads the PDF of their validated payment', pr.status === 200 && /pdf/.test(pr.headers.get('content-type'))); }
     { const im2 = (await call('POST', 'images', { dataUrl: PNG }, ua)).j.id;
       await call('POST', 'orders', { phone: P(), code: 'AA-2', customer: 'Old client', total: 5000, customerExtra: {}, nextDue: '2030-01-01', firstPayment: { mode: 'upi', amount: 555, date: '2026-11-26', txnId: 'AUTOAPP00000555', imageId: im2 } }, ua);
       const dbm = require('../api/_lib/db'); const ordRow = (await dbm.all('orders')).find(x => x.code === 'AA-2'), payRow = (await dbm.all('payments')).find(x => x.orderCode === 'AA-2');

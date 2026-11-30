@@ -1036,6 +1036,20 @@ async function route(req, res) {
   }
 
   // ----- invoices
+  if (a === 'invoices' && !b && m === 'GET') {
+    const me = await authed(req, url, 'uploader');
+    const [orders, invs, pays, st] = await Promise.all([db.all('orders'), db.all('invoices'), db.all('payments'), getSettings()]);
+    const imode = (st.business || {}).invoiceMode || 'payment', mgr = RANK[me.role] >= RANK.manager, rows = [];
+    for (const inv of invs) {
+      const o = orders.find(x => x.code === inv.orderCode); if (!o) continue;
+      const op = pays.filter(p => p.orderCode === o.code && p.status !== 'rejected');
+      if (!mgr && o.createdById !== me.id && !op.some(p => p.createdBy === me.id)) continue;
+      if (imode === 'order') { const v = orderView(o, pays); rows.push({ no: inv.no, code: o.code, customer: o.customer, amount: v.collected, date: String(inv.created || o.created || '').slice(0, 10), paymentId: '' }); }
+      else for (const p of op.filter(x => VERIFIED.includes(x.status))) rows.push({ no: inv.no + '-' + (p.seq || 1), code: o.code, customer: o.customer, amount: p.amount, date: String(p.date || '').slice(0, 10), mode: p.mode, paymentId: p.id });
+    }
+    rows.sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+    return send(res, 200, { invoiceMode: imode, enabled: !(st.business && st.business.noInvoice), invoices: rows });
+  }
   if (a === 'invoices' && b && m === 'GET') {
     const me = await authed(req, url, 'uploader');
     const o = (await db.all('orders')).find(x => lc(x.code) === lc(b));
@@ -1043,8 +1057,8 @@ async function route(req, res) {
     if (!o || !inv) throw new HttpErr(404, 'No invoice for this order yet');
     const pays = (await db.all('payments')).filter(p => p.orderCode === o.code);
     if (RANK[me.role] < RANK.manager && o.createdById !== me.id && !pays.some(p => p.createdBy === me.id)) throw new HttpErr(403, 'You can only open invoices for orders you worked on');
-    const st = await getSettings(), pid = url.searchParams.get('p'), one = pid ? pays.find(x => x.id === pid && x.status !== 'rejected') : null;
-    if (pid && !one) throw new HttpErr(404, 'No such payment on this order');
+    const st = await getSettings(), pid = url.searchParams.get('p'), one = pid ? pays.find(x => x.id === pid && VERIFIED.includes(x.status)) : null;
+    if (pid && !one) throw new HttpErr(404, 'The invoice is created once the payment is validated');
     let args;
     if (one) { const upto = pays.filter(x => x.status !== 'rejected' && (x.seq || 0) <= (one.seq || 0)); args = [o, orderView(o, upto), { ...inv, no: inv.no + '-' + (one.seq || 1) }, st, [one], true]; }
     else args = [o, orderView(o, pays), inv, st, pays];
