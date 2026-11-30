@@ -7,12 +7,14 @@ const DROP = { cur: null };
 function dropZone(id, text, small, accept) {
   return `<div class="drop${small ? ' sm' : ''}" id="${id}" tabindex="0" role="button" aria-label="${esc(text)}"><div class="di">⬇</div><div><b>${esc(text)}</b><div class="muted" style="font-size:13px">or paste it, or tap to choose</div></div><input type="file" accept="${accept || 'image/*'}" hidden></div>`;
 }
-function wireDrop(id, onFile) {
+function shotThumbs(ids) { return (ids && ids.length) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${ids.map(x => `<a href="${imgUrl(x)}" target="_blank" rel="noopener"><img src="${imgUrl(x)}" alt="Screenshot" style="height:56px;border-radius:6px;border:1px solid var(--line)"></a>`).join('')}</div>` : ''; }
+function wireDrop(id, onFile, multi) {
   const z = document.getElementById(id); if (!z) return;
   const inp = z.querySelector('input');
   z.addEventListener('click', () => inp.click());
   z.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); inp.click(); } });
-  inp.addEventListener('change', () => { if (inp.files[0]) onFile(inp.files[0]); });
+  if (multi) inp.multiple = true;
+  inp.addEventListener('change', () => { for (const f of (multi ? Array.from(inp.files) : [inp.files[0]])) if (f) onFile(f); inp.value = ''; });
   DROP.cur = onFile;
 }
 ['dragover', 'dragenter'].forEach(ev => window.addEventListener(ev, e => { e.preventDefault(); document.querySelectorAll('.drop').forEach(z => z.classList.add('hot')); }));
@@ -567,7 +569,7 @@ async function viewBox() {
   const mgr = RANK[S.user.role] >= RANK.manager;
   const { ideas } = await api('GET', 'ideas');
   S.fixFlow = S.fixFlow || '';
-  const list = ideas.map(i => `<div class="tr" style="min-width:0;display:block;padding:10px 0"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge ${i.type === 'problem' ? 'warn' : ''}">${i.type === 'problem' ? 'Business problem' : 'Feedback'}</span>${i.rating ? `<span aria-label="${i.rating === 'up' ? 'Thumbs up' : 'Thumbs down'}" style="font-size:16px">${i.rating === 'up' ? '👍' : '👎'}</span>` : ''}<span class="badge ${i.reply ? 'good' : ''}">${i.reply ? 'Answered' : 'Received'}</span><span class="muted" style="font-size:12px">${esc(i.by)} · ${esc(new Date(i.created).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</span></div><div style="margin-top:4px">${esc(i.text)}</div>${i.manualSteps ? `<div class="muted" style="font-size:13px">Manual steps: ${esc(i.manualSteps)}</div>` : ''}${i.flowImageId ? `<a href="${imgUrl(i.flowImageId)}" target="_blank" rel="noopener" style="color:var(--acc);font-weight:600;font-size:13px">Your flow</a>` : ''}${i.reply ? `<div class="note" style="margin-top:6px"><b>Our reply:</b> ${esc(i.reply)}</div>` : ''}</div>`).join('');
+  const list = ideas.map(i => `<div class="tr" style="min-width:0;display:block;padding:10px 0"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge ${i.type === 'problem' ? 'warn' : ''}">${i.type === 'problem' ? 'Business problem' : 'Feedback'}</span>${i.rating ? `<span aria-label="${i.rating === 'up' ? 'Thumbs up' : 'Thumbs down'}" style="font-size:16px">${i.rating === 'up' ? '👍' : '👎'}</span>` : ''}<span class="badge ${i.reply ? 'good' : ''}">${i.reply ? 'Answered' : 'Received'}</span><span class="muted" style="font-size:12px">${esc(i.by)} · ${esc(new Date(i.created).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</span></div><div style="margin-top:4px">${esc(i.text)}</div>${i.manualSteps ? `<div class="muted" style="font-size:13px">Manual steps: ${esc(i.manualSteps)}</div>` : ''}${i.flowImageId ? `<a href="${imgUrl(i.flowImageId)}" target="_blank" rel="noopener" style="color:var(--acc);font-weight:600;font-size:13px">Your flow</a>` : ''}${shotThumbs(i.imageIds)}${i.reply ? `<div class="note" style="margin-top:6px"><b>Our reply:</b> ${esc(i.reply)}</div>` : ''}</div>`).join('');
   return { active: '#/box', html: `<div class="fxhead"><h1>${mgr ? '✨ Fix my business' : '✨ Feedback / Escalate'}</h1><div class="muted">${mgr ? 'Tell us what slows your business down. We come back with a fix.' : 'Tell us what works, what does not, and what you wish this app did.'}</div></div>
   ${mgr ? `<div class="card" style="margin-bottom:16px"><h2 style="margin-bottom:4px">Fix my business</h2><div class="muted" style="font-size:13px;margin-bottom:10px">Describe a problem, or upload your current process and point out the manual steps. We look for ways to automate it, add controls and use AI, then reply here.</div>
   <div class="field"><label for="fx_t">What is the problem?</label><textarea id="fx_t" class="in" rows="3" placeholder="e.g. We chase customers for payments on WhatsApp and lose track"></textarea></div>
@@ -578,7 +580,7 @@ async function viewBox() {
   <div class="two field"><div><label for="fb_l">Kind</label><select id="fb_l" class="in"><option value="idea">An idea</option><option value="broken">Something broke</option><option value="confusing">Something confusing</option><option value="praise">Something I like</option></select></div><div></div></div>
   <div class="field"><label>How is the app so far?</label><div class="seg" id="fb_r" role="group" aria-label="Rate the app"><button type="button" data-r="up" aria-pressed="false">👍 Good</button><button type="button" data-r="down" aria-pressed="false">👎 Not good</button></div></div>
   <div class="field"><textarea id="fb_t" class="in" rows="3" aria-label="Your feedback" placeholder="Tell us more (optional if you tapped a thumb)"></textarea></div>
-  <div class="field"><label>Screenshot of the issue <span class="opt">(optional)</span></label>${dropZone('fbz', S.fbShot ? 'Screenshot added. Drop another to replace it' : 'Drop a screenshot here, or tap to choose', 1)}</div>
+  <div class="field"><label>Screenshots of the issue <span class="opt">(optional, add as many as you need)</span></label>${dropZone('fbz', 'Add screenshots (one or many)', 1)}<div id="fbthumbs" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"></div></div>
   <div class="err" id="fb_e" style="min-height:18px"></div><button class="btn p" id="fb_go" type="button">Send feedback</button></div>
   ${ideas.length ? `<div class="card"><h2 style="margin-bottom:6px">${S.user.role === 'owner' ? 'Everything sent so far' : 'What you sent'}</h2><div class="tbl">${list}</div></div>` : ''}`,
     after() {
@@ -587,8 +589,9 @@ async function viewBox() {
       const fg = document.getElementById('fx_go'); if (fg) fg.addEventListener('click', () => go(fg, document.getElementById('fx_e'), { type: 'problem', text: document.getElementById('fx_t').value, manualSteps: document.getElementById('fx_m').value, flowImageId: S.fixFlow }));
       let rate = '';
       document.querySelectorAll('#fb_r [data-r]').forEach(b => b.addEventListener('click', () => { rate = rate === b.dataset.r ? '' : b.dataset.r; document.querySelectorAll('#fb_r [data-r]').forEach(x => { const on = x.dataset.r === rate; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); }));
-      if (document.getElementById('fbz')) wireDrop('fbz', async f => { try { const d = await downscale(f); const r = await api('POST', 'images', { dataUrl: d }); S.fbShot = r.id; document.querySelector('#fbz b').textContent = 'Screenshot added. Drop another to replace it'; } catch (ex) { toast(ex.message, true); } });
-      const bg = document.getElementById('fb_go'); bg.addEventListener('click', () => { go(bg, document.getElementById('fb_e'), { type: 'feedback', label: document.getElementById('fb_l').value, rating: rate, text: document.getElementById('fb_t').value, flowImageId: S.fbShot || '' }).then(() => { S.fbShot = ''; }); });
+      const drawShots = () => { const t = document.getElementById('fbthumbs'); if (t) t.innerHTML = (S.fbShots || []).map((x, n) => `<div style="position:relative"><img src="${imgUrl(x)}" alt="Screenshot ${n + 1}" style="height:64px;border-radius:6px;border:1px solid var(--line)"><button type="button" data-rm="${n}" aria-label="Remove screenshot ${n + 1}" style="position:absolute;top:-6px;right:-6px;border:0;border-radius:50%;width:20px;height:20px;background:#333;color:#fff;cursor:pointer">×</button></div>`).join(''); document.querySelectorAll('#fbthumbs [data-rm]').forEach(bn => bn.addEventListener('click', () => { S.fbShots.splice(+bn.dataset.rm, 1); drawShots(); })); };
+      if (document.getElementById('fbz')) { S.fbShots = S.fbShots || []; drawShots(); wireDrop('fbz', async f => { try { const d = await downscale(f); const r = await api('POST', 'images', { dataUrl: d }); if (S.fbShots.length < 8) S.fbShots.push(r.id); drawShots(); } catch (ex) { toast(ex.message, true); } }, true); }
+      const bg = document.getElementById('fb_go'); bg.addEventListener('click', () => { go(bg, document.getElementById('fb_e'), { type: 'feedback', label: document.getElementById('fb_l').value, rating: rate, text: document.getElementById('fb_t').value, imageIds: S.fbShots || [] }).then(() => { S.fbShots = []; }); });
     } };
 }
 
