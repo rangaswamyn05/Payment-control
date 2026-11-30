@@ -454,6 +454,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     const dp2 = await call('GET', 'payments', null, dt); const l2 = dp2.j.payments || dp2.j || [];
     ok('one sample payment is left as unable to validate, one flagged as overpaid', l2.filter(x => x.status === 'client_reported' && x.stmtUnableAt).length === 1 && l2.filter(x => x.status === 'flagged').length === 1, JSON.stringify(l2.map(x => x.status)));
     const main = await call('GET', 'orders', null, ow); ok('the demo orders never show in the real business', (main.j.orders || main.j || []).every(x => !/^DEMO-[A-D]$/.test(x.code)));
+    { const bs = await call('GET', 'builder', null, ow), sc = bs.j.metrics.score; ok('builder scorecard: onboarded, used, auto-validated, accuracy and speed fields are there', bs.s === 200 && sc.onboarded >= 1 && sc.used <= sc.onboarded && typeof sc.payments === 'number' && 'autoPct' in sc && 'fieldAccuracyPct' in sc && 'medianValidateHrs' in sc, JSON.stringify(sc)); }
     const bvd = await call('GET', 'builder', null, ow); ok('the demo business does not count in the builder numbers', !bvd.j.businesses.some(b => b.name === 'Demo Photo Studio')); }
   { // invoice per payment
     await call('PUT', 'settings', { business: { name: 'Acme', address: 'x', taxId: '1', gstRate: 'GST registered (regular)', gstMode: 'excl', gstPct: '18', invoiceMode: 'payment' } }, ow);

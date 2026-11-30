@@ -1309,8 +1309,19 @@ async function route(req, res) {
     const real = pays.filter(p => p.imageId && p.mode !== 'cash'), timed = real.filter(p => p.readMs > 0);
     const judged = pays.filter(p => p.mode !== 'cash' && (p.verifyMethod === 'statement' || p.stmtUnableAt));
     const pct = (n, d) => d ? Math.round(n * 1000 / d) / 10 : null;
+    const live = pays.filter(p => p.status !== 'rejected'), shot = live.filter(p => p.mode !== 'cash'), autoV = shot.filter(p => p.verifyMethod === 'statement' && p.status === 'verified');
+    const usedOrgs = orgs.filter(o => orders.some(x => orgOf(x) === o) && live.some(p => orgOf(p) === o));
+    const vh = autoV.map(p => (Date.parse(p.verifiedAt) - Date.parse(p.created || p.date)) / 3600000).filter(h => h >= 0 && isFinite(h));
+    const editN = real.reduce((n, p) => n + (p.edited || []).length, 0);
+    const score = {
+      onboarded: orgs.length, used: usedOrgs.length, payments: live.length, screenshotPayments: shot.length, autoValidated: autoV.length,
+      autoPct: shot.length ? Math.round(autoV.length * 1000 / shot.length) / 10 : null,
+      fieldAccuracyPct: real.length ? Math.round((1 - editN / (real.length * 6)) * 1000) / 10 : null,
+      fullyCorrectPct: real.length ? Math.round(real.filter(p => !(p.edited || []).length).length * 1000 / real.length) / 10 : null,
+      medianValidateHrs: vh.length ? Math.round(median(vh.map(h => h + 0.0001)) * 10) / 10 : null, validateN: vh.length,
+    };
     const metrics = {
-      screenshots: real.length, timed: timed.length, medianReadSec: Math.round(median(timed.map(p => p.readMs)) / 100) / 10,
+      score, screenshots: real.length, timed: timed.length, medianReadSec: Math.round(median(timed.map(p => p.readMs)) / 100) / 10,
       readsConfident: real.filter(p => p.ocr === 'high').length, readsLow: real.filter(p => p.ocr === 'low').length,
       editedPct: pct(real.filter(p => (p.edited || []).length).length, real.length), amountConfirmPct: pct(real.filter(p => p.amtConfirm).length, real.length),
       fieldEdits: ['amount', 'date', 'txnId', 'refNo', 'payer', 'payee'].map(f => ({ field: f, n: real.filter(p => (p.edited || []).includes(f)).length })),
