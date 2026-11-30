@@ -103,7 +103,25 @@ function shell(active, inner) {
 }
 
 // ---------- views ----------
+function viewForgot() {
+  return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Reset password</h1><p class="muted" style="margin-bottom:14px">Enter your username, the reset code from the person who runs this app, and a new password.</p>
+  <form class="card" id="rf" autocomplete="off"><div class="field"><label for="ru">Username</label><input id="ru" class="in" autocapitalize="none" spellcheck="false"></div>
+  <div class="field"><label for="rc">Reset code</label><input id="rc" type="password" class="in" autocomplete="off"></div>
+  <div class="field"><label for="rp">New password <span class="opt">(at least 8 characters)</span></label><input id="rp" type="password" class="in" autocomplete="new-password"></div>
+  <div class="err" id="rerr" style="min-height:18px;margin-bottom:6px"></div><button class="btn p" style="width:100%" type="submit">Set new password</button></form>
+  <p style="text-align:center;margin-top:12px;font-size:14px"><a href="#/login" id="rfind" style="text-decoration:underline">I do not know my username</a></p><div id="rlist" class="muted" style="font-size:14px;margin-top:6px;text-align:center"></div>
+  <p style="text-align:center;margin-top:14px;font-size:14px"><a href="#/login" id="rback" style="text-decoration:underline">Back to sign in</a></p></div>`,
+    after() {
+      document.getElementById('rfind').addEventListener('click', async e => { e.preventDefault(); const l = document.getElementById('rlist'), err = document.getElementById('rerr'); err.textContent = ''; l.textContent = ''; try { const r = await api('POST', 'reset-password/find', { code: document.getElementById('rc').value }); l.innerHTML = r.owners.length ? 'Owner usernames:<br>' + r.owners.map(o => '<b>' + esc(o.username) + '</b> (' + esc(o.name) + ')').join('<br>') : 'No owner accounts found.'; } catch (ex) { err.textContent = ex.message === 'The reset code is wrong' ? 'Type the reset code above first, then tap this.' : ex.message; } });
+      document.getElementById('rback').addEventListener('click', e => { e.preventDefault(); S.forgot = false; render(); });
+      document.getElementById('rf').addEventListener('submit', async e => {
+        e.preventDefault(); const err = document.getElementById('rerr'); err.textContent = '';
+        try { const r = await api('POST', 'reset-password', { username: document.getElementById('ru').value, code: document.getElementById('rc').value, password: document.getElementById('rp').value }); S.forgot = false; S.tok = r.token; S.user = r.user; localStorage.setItem('pc_tok', S.tok); go(RANK[S.user.role] >= RANK.manager ? '#/' : '#/home'); render(); } catch (ex) { err.textContent = ex.message; }
+      });
+    } };
+}
 function viewLogin() {
+  if (S.forgot) return viewForgot();
   const demo = S.health && S.health.demo;
   const first = S.health && S.health.needsSetup, su = !!S.signup && !first, setup = first || su;
   return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Payment Control</h1><p class="muted" style="margin:4px 0 20px">Know that every payment reached the business.</p>
@@ -111,11 +129,13 @@ function viewLogin() {
   <div class="field"><label for="un">Username</label><input id="un" class="in" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
   <div class="field"><label for="pw">Password${setup ? ' <span class="opt">(at least 8 characters)</span>' : ''}</label><input id="pw" type="password" class="in" autocomplete="${setup ? 'new-password' : 'current-password'}"></div>
   <div class="err" id="lerr" style="min-height:18px;margin-bottom:6px"></div><button class="btn p" style="width:100%" type="submit">${setup ? 'Create account' : 'Sign in'}</button></form>
+  ${setup ? '' : '<p style="text-align:center;margin-top:12px;font-size:14px"><a href="#/login" id="fgt" style="text-decoration:underline">Forgot password?</a></p>'}
   ${first ? '' : `<p style="text-align:center;margin-top:14px;font-size:14px"><a href="#/login" id="swm" style="text-decoration:underline">${su ? 'Already have an account? Sign in' : 'New business? Create your account'}</a></p>`}
   ${demo ? '<div class="note" style="margin-top:16px"><b>Demo logins</b><div style="margin-top:4px">Usernames: owner, manager, uploader. Password: demo1234</div></div>' : ''}
   <p class="muted" style="font-size:13px;margin-top:16px">Uploaders add payments. Managers see balances and confirm cash. Owners manage people and settings.</p></div>`,
     after() {
       const f = document.getElementById('lf');
+      const fg = document.getElementById('fgt'); if (fg) fg.addEventListener('click', e => { e.preventDefault(); S.forgot = true; render(); });
       const sw = document.getElementById('swm'); if (sw) sw.addEventListener('click', e => { e.preventDefault(); S.signup = !S.signup; render(); });
       f.addEventListener('submit', async e => {
         e.preventDefault();

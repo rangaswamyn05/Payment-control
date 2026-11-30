@@ -453,7 +453,7 @@ async function route(req, res) {
     let users;
     try { await ensureSeed(); users = await db.all('users'); }
     catch (e) { return send(res, 503, { ok: false, error: 'Database problem: ' + String(e.message || e).replace(/eyJ[\w.-]+/g, '[key]').slice(0, 200) }); }
-    return send(res, 200, { ok: true, db: db.kind, ocr: !!process.env.GOOGLE_VISION_KEY, needsSetup: users.length === 0, demo: users.some(u => u.demo && !u.orgId), secretSet: A.secretIsSet });
+    return send(res, 200, { ok: true, db: db.kind, ocr: !!process.env.GOOGLE_VISION_KEY, needsSetup: users.length === 0, demo: users.some(u => u.demo && !u.orgId), secretSet: A.secretIsSet, resetSet: (process.env.RESET_CODE || '').length >= 12 });
   }
 
   if (a === 'setup' && m === 'POST') {
@@ -495,6 +495,33 @@ async function route(req, res) {
     if (!u || !A.verifyPassword(body.password, u.pw)) { fails.get(key).push(Date.now()); throw new HttpErr(401, 'Wrong username or password'); }
     db.setOrg(u.orgId);
     await audit(u, 'login', 'user', u.id, '');
+    return send(res, 200, { token: A.sign({ uid: u.id }), user: await pubUserB(u) });
+  }
+
+  if (a === 'reset-password' && b === 'find' && m === 'POST') {
+    const body = await readBody(req), code = process.env.RESET_CODE || '';
+    if (code.length < 12) throw new HttpErr(400, 'Password reset is not switched on yet. The person who runs the app adds a RESET_CODE (12 or more characters) in Vercel, then it works.');
+    const key = 'reset|' + (req.headers['x-forwarded-for'] || '');
+    if (tooMany(key)) throw new HttpErr(429, 'Too many attempts. Try again in a few minutes.');
+    const a1 = Buffer.from(String(body.code || '')), b1 = Buffer.from(code);
+    if (!(a1.length === b1.length && require('crypto').timingSafeEqual(a1, b1))) { if (!fails.has(key)) fails.set(key, []); fails.get(key).push(Date.now()); throw new HttpErr(401, 'The reset code is wrong'); }
+    const us = (await db.allGlobal('users')).filter(u => u.role === 'owner' && u.active !== false && !u.demo);
+    return send(res, 200, { owners: us.map(u => ({ name: u.name, username: u.username })) });
+  }
+  if (a === 'reset-password' && !b && m === 'POST') {
+    const body = await readBody(req), code = process.env.RESET_CODE || '';
+    if (code.length < 12) throw new HttpErr(400, 'Password reset is not switched on yet. The person who runs the app adds a RESET_CODE (12 or more characters) in Vercel, then it works.');
+    const key = 'reset|' + (req.headers['x-forwarded-for'] || '');
+    if (tooMany(key)) throw new HttpErr(429, 'Too many attempts. Try again in a few minutes.');
+    const uname = lc(body.username), pw = String(body.password || '');
+    const u = (await db.all('users')).find(x => x.username === uname && x.active !== false && !x.demo);
+    const a1 = Buffer.from(String(body.code || '')), b1 = Buffer.from(code);
+    const okCode = a1.length === b1.length && require('crypto').timingSafeEqual(a1, b1);
+    if (!u || !okCode) { if (!fails.has(key)) fails.set(key, []); fails.get(key).push(Date.now()); throw new HttpErr(401, 'The username or reset code is wrong'); }
+    if (pw.length < 8) throw new HttpErr(400, 'Password must be at least 8 characters');
+    db.setOrg(u.orgId);
+    await db.update('users', u.id, { pw: A.hashPassword(pw) });
+    await audit(u, 'password_reset', 'user', u.id, 'Reset with the app reset code');
     return send(res, 200, { token: A.sign({ uid: u.id }), user: await pubUserB(u) });
   }
 

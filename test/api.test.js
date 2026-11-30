@@ -427,6 +427,19 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
       const l2 = await call('POST', 'login', { username: 'partner.owner', password: 'partnerpass1' }); ok('a second owner of the original business is not the builder', l2.s === 200 && !l2.j.user.builder && (await call('GET', 'builder', null, l2.j.token)).s === 403, JSON.stringify(l2.j));
       ok('the original owner is the builder', (await call('GET', 'me', null, ow)).j.user.builder === true); }
     ok('metrics block is present', bv.j.metrics && typeof bv.j.metrics.screenshots === 'number' && Array.isArray(bv.j.metrics.fieldEdits)); }
+  { // forgot password with the app reset code
+    delete process.env.RESET_CODE;
+    ok('reset: refused until a reset code is set', (await call('POST', 'reset-password', { username: 'autosales', code: 'x', password: 'newpassword1' })).s === 400);
+    process.env.RESET_CODE = 'test-reset-code-123';
+    ok('reset: wrong code refused', (await call('POST', 'reset-password', { username: 'autosales', code: 'nope', password: 'newpassword1' })).s === 401);
+    ok('reset: short password refused', (await call('POST', 'reset-password', { username: 'autosales', code: 'test-reset-code-123', password: 'short' })).s === 400);
+    const rr = await call('POST', 'reset-password', { username: 'autosales', code: 'test-reset-code-123', password: 'newpassword1' });
+    ok('reset: correct code sets a new password and signs in', rr.s === 200 && !!rr.j.token);
+    ok('reset: new password works, old one does not', (await call('POST', 'login', { username: 'autosales', password: 'newpassword1' })).s === 200 && (await call('POST', 'login', { username: 'autosales', password: 'longpassword' })).s === 401);
+    { const f1 = await call('POST', 'reset-password/find', { code: 'nope' }); const f2 = await call('POST', 'reset-password/find', { code: 'test-reset-code-123' });
+      ok('reset: usernames are listed only with the right code', f1.s === 401 && f2.s === 200 && f2.j.owners.length > 0 && f2.j.owners.every(o => !o.username.startsWith('demo.')), JSON.stringify(f2.j)); }
+    ok('reset: demo accounts cannot be reset', (await call('POST', 'reset-password', { username: 'demo.owner', code: 'test-reset-code-123', password: 'newpassword1' })).s === 401);
+    delete process.env.RESET_CODE; }
   { // demo business for reviewers
     const dl = await call('POST', 'login', { username: 'demo.owner', password: 'demo1234' }); ok('reviewers can sign in to the demo business', dl.s === 200 && dl.j.user.role === 'owner' && !dl.j.user.builder, JSON.stringify(dl.j));
     const dt = dl.j.token;
