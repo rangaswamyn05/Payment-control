@@ -130,6 +130,8 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 
   // sales creates, manager modifies and approves
   r = await call('POST', 'settings', null, ow);
+  await call('PUT', 'settings', { customerFields: [{ label: 'Use sample below' }, { label: 'Phone number' }] }, ow);
+  ok('a leftover "Use sample below" customer field is never shown', (await call('GET', 'settings', null, ow)).j.settings.customerFields.every(f => !/sample/i.test(f.label)));
   r = await call('PUT', 'settings', { customerFields: [{ label: 'Phone number' }] }, ow); ok('owner chooses customer fields at setup', r.s === 200);
   r = await call('POST', 'orders', { phone: P(), code: 'S-1', customer: 'Sales client', total: 50000, firstPayment: { mode: 'upi', amount: 10000, date: '2026-11-25', txnId: 'ADV-1', imageId: img } }, up);
   ok('missing phone number is refused', r.s === 400 && /phone number/i.test(r.j.error));

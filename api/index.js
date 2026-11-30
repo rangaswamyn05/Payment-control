@@ -241,7 +241,7 @@ async function getSettings() {
     storage: STORAGE.includes(s.storage) ? s.storage : 'app',
     orderIdMode: s.orderIdMode === 'auto' ? 'auto' : 'own',
     business: { name: '', taxId: '', taxNA: false, noInvoice: false, invoiceAns: '', invoiceMode: '', address: '', contact: '', gstRate: '', gstMode: '', gstPct: '', kind: '', industry: '', ...(s.business || {}) },
-    customerFields: Array.isArray(s.customerFields) ? s.customerFields : [],
+    customerFields: Array.isArray(s.customerFields) ? s.customerFields.filter(f => f && f.label && !/use\s*sample|sample\s*below/i.test(f.label)) : [],
     limits: { singlePayment: 0, collectionThreshold: 0, ...(s.limits || {}) },
     sheet: { id: String((s.sheet && s.sheet.id) || '').slice(0, 80), cols: { payments: pickCols(s.sheet && s.sheet.cols && s.sheet.cols.payments, PAY_COLS, PAY_DEFAULT), orders: pickCols(s.sheet && s.sheet.cols && s.sheet.cols.orders, ORD_COLS, ORD_DEFAULT) } },
     accounts: (Array.isArray(s.accounts) ? s.accounts : []).slice(0, 10).map(a => ({ id: String(a.id || ''), name: String(a.name || ''), bank: String(a.bank || ''), last4: String(a.last4 || ''), upi: (Array.isArray(a.upi) ? a.upi : []).map(x => String(x).trim().toLowerCase()).filter(x => /^[\w.\-]{2,}@[a-z]{2,}$/.test(x)).slice(0, 5) })).filter(a => a.id && a.name && /^\d{4}$/.test(a.last4)),
