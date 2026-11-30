@@ -185,25 +185,34 @@ function dueInfo(o, collected, outstanding) {
   } else if (o.nextDue) date = o.nextDue;
   return date ? { date, amount, overdue: date < todayIST() } : null;
 }
-// ----- AI triage of feedback and escalations (needs ANTHROPIC_API_KEY; without it notes simply stay "received")
+// ----- AI triage of feedback and escalations (needs OPENROUTER_API_KEY, free Qwen model, or ANTHROPIC_API_KEY; without a key notes simply stay "received")
 const AI_SYS = 'You are the support assistant inside "Payment Control", a payment tracking app for small businesses in India. Roles: uploader, manager, owner. Payments are reported by screenshot, validated by bank statement upload (Validated by system) or by hand (Validated manually); cash needs the owner approval. A user sent feedback or reported a problem. Read the message, any screenshots and the conversation so far. Choose one verdict: "resolved" if you can fully explain the cause and give clear steps the user can follow inside the app (you cannot change code or data yourself); "needs_info" if you need one specific answer from the user; "needs_human" if it needs the builder (a real bug, a missing feature, or anything you are not sure about). Never invent app features. Answer with JSON only: {"verdict":"resolved|needs_info|needs_human","reply":"short plain-English message to the user","summary":"one line for the builder"}';
 async function aiTriage(r) {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return null;
+  const orKey = process.env.OPENROUTER_API_KEY, anKey = process.env.ANTHROPIC_API_KEY;
+  if (!orKey && !anKey) return null;
   try {
-    const content = [];
+    const imgs = [];
     for (const id of [...(r.imageIds || []), r.flowImageId].filter(Boolean).slice(0, 4)) {
       const img = await db.get('images', id); const m = img && /^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/s.exec(img.dataUrl || '');
-      if (m) content.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } });
+      if (m) imgs.push({ type: m[1], data: m[2] });
     }
     const thread = (r.thread || []).map(x => (x.from === 'ai' ? 'Assistant: ' : 'User: ') + x.text).join('\n');
-    content.push({ type: 'text', text: `Kind: ${r.label || r.type}\nMessage: ${r.text || '(screenshot only)'}${r.manualSteps ? '\nManual steps today: ' + r.manualSteps : ''}${thread ? '\nConversation so far:\n' + thread : ''}` });
-    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
-    const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: process.env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 600, system: AI_SYS, messages: [{ role: 'user', content }] }) });
+    const text = `Kind: ${r.label || r.type}\nMessage: ${r.text || '(screenshot only)'}${r.manualSteps ? '\nManual steps today: ' + r.manualSteps : ''}${thread ? '\nConversation so far:\n' + thread : ''}`;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 40000);
+    let out = '';
+    if (orKey) {
+      const content = [...imgs.map(x => ({ type: 'image_url', image_url: { url: `data:${x.type};base64,${x.data}` } })), { type: 'text', text }];
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + orKey, 'X-Title': 'Payment Control' }, body: JSON.stringify({ model: process.env.AI_MODEL || 'qwen/qwen3.8-27b:free', max_tokens: 1500, messages: [{ role: 'system', content: AI_SYS }, { role: 'user', content }] }) });
+      if (!res.ok) return null;
+      out = (((await res.json()).choices || [])[0] || {}).message?.content || '';
+    } else {
+      const content = [...imgs.map(x => ({ type: 'image', source: { type: 'base64', media_type: x.type, data: x.data } })), { type: 'text', text }];
+      const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-api-key': anKey, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: process.env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 600, system: AI_SYS, messages: [{ role: 'user', content }] }) });
+      if (!res.ok) return null;
+      out = (((await res.json()).content || []).find(x => x.type === 'text') || {}).text || '';
+    }
     clearTimeout(timer);
-    if (!res.ok) return null;
-    const j = await res.json(); const txt = ((j.content || []).find(x => x.type === 'text') || {}).text || '';
-    const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+    const o = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
     if (!['resolved', 'needs_info', 'needs_human'].includes(o.verdict)) return null;
     return { verdict: o.verdict, reply: String(o.reply || '').slice(0, 1200), summary: String(o.summary || '').slice(0, 300) };
   } catch (e) { return null; }
