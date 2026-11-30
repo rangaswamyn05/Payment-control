@@ -1,5 +1,5 @@
 'use strict';
-/* Payment Control: order and payment screens. Everything here is drag and drop first:
+/* Tilgard: order and payment screens. Everything here is drag and drop first:
    drop or paste a screenshot anywhere on the page and the form fills itself. */
 
 // ---------- drop and paste ----------
@@ -484,7 +484,7 @@ function invQ(st, b) {
 }
 const qv = (id, d) => { const e = document.getElementById(id); return e ? e.value.trim() : (d || ''); };
 const GSTS = ['', 'GST registered (regular)', 'GST composition scheme', 'Not registered'];
-const STORES = [['app', 'Payment Control only'], ['app_sheet', 'Payment Control + Google Sheet'], ['app_api', 'Payment Control + my own system (API)'], ['all', 'All three']];
+const STORES = [['app', 'Tilgard only'], ['app_sheet', 'Tilgard + Google Sheet'], ['app_api', 'Tilgard + my own system (API)'], ['all', 'All three']];
 const BANKS = ["State Bank of India", "HDFC Bank", "ICICI Bank", "Axis Bank", "Kotak Mahindra Bank", "Punjab National Bank", "Bank of Baroda", "Canara Bank", "Union Bank of India", "Bank of India", "Indian Bank", "Central Bank of India", "Indian Overseas Bank", "UCO Bank", "Bank of Maharashtra", "Punjab & Sind Bank", "IDBI Bank", "IndusInd Bank", "Yes Bank", "IDFC FIRST Bank", "Federal Bank", "South Indian Bank", "Karur Vysya Bank", "Karnataka Bank", "City Union Bank", "Tamilnad Mercantile Bank", "RBL Bank", "Bandhan Bank", "DCB Bank", "CSB Bank", "Jammu & Kashmir Bank", "Dhanlaxmi Bank", "Nainital Bank", "AU Small Finance Bank", "Equitas Small Finance Bank", "Ujjivan Small Finance Bank", "Jana Small Finance Bank", "Utkarsh Small Finance Bank", "Suryoday Small Finance Bank", "ESAF Small Finance Bank", "Capital Small Finance Bank", "Fincare Small Finance Bank", "India Post Payments Bank", "Paytm Payments Bank", "Airtel Payments Bank", "Fino Payments Bank", "Saraswat Co-operative Bank", "Cosmos Co-operative Bank", "SVC Co-operative Bank", "HSBC India", "Standard Chartered Bank", "Citibank", "DBS Bank India", "Deutsche Bank"];
 function accRow(x, i) {
   x = x || {};
@@ -517,7 +517,7 @@ async function viewSettings() {
   <h2 style="margin:20px 0 10px">Order IDs</h2>
   <div class="field"><label for="om">How are orders numbered?</label>${sel('om', [['own', 'I use my own order IDs (sales types them)'], ['auto', 'Create order IDs for me']], s.orderIdMode)}<div class="muted" style="font-size:13px;margin-top:4px">Every order also needs the customer's phone number. It lets sales find a customer's orders and warns about duplicates.</div></div>
   <h2 style="margin:20px 0 10px">Where records are kept</h2>
-  <div class="field"><label for="st">Storage</label>${sel('st', STORES, s.storage)}<div class="muted" style="font-size:13px;margin-top:4px">Payment Control always keeps every record. The others receive a copy of each approved order and payment. They are only added to, never edited or deleted. Approvals and roles stay here.</div></div>
+  <div class="field"><label for="st">Storage</label>${sel('st', STORES, s.storage)}<div class="muted" style="font-size:13px;margin-top:4px">Tilgard always keeps every record. The others receive a copy of each approved order and payment. They are only added to, never edited or deleted. Approvals and roles stay here.</div></div>
   <h2 style="margin:20px 0 10px">Limits and alerts</h2><div class="two field"><div><label for="l1">Owner approval above (₹)</label><input id="l1" class="in" inputmode="decimal" value="${lm.singlePayment || ''}" placeholder="No limit"></div><div><label for="l2">Alert when an order collects more than (₹)</label><input id="l2" class="in" inputmode="decimal" value="${lm.collectionThreshold || ''}" placeholder="No alert"></div></div>
   <div class="muted" style="font-size:13px;margin-bottom:12px">Limits never block an entry. They flag it and notify you.</div>
   <h2 style="margin:20px 0 6px">Integrate with my business systems <span class="opt">(optional)</span></h2><div class="muted" style="font-size:13px;margin-bottom:10px">Choose yes if you want approved orders and payments sent to your own system automatically.</div><div class="field"><label><input type="checkbox" id="ae" ${a.enabled ? 'checked' : ''} style="width:18px;height:18px;vertical-align:-3px;margin-right:8px">Yes, integrate and update payment info in my business systems</label></div>
@@ -682,7 +682,7 @@ Object.assign(ACT, {
     try {
       const j = await api('GET', 'data/backup');
       const blob = new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(blob), el = document.createElement('a');
-      el.href = u; el.download = 'payment-control-backup-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+      el.href = u; el.download = 'tilgard-backup-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
       toast('Backup downloaded: ' + Object.entries(j.counts).filter(([, v]) => v).map(([k, v]) => v + ' ' + k).join(', '));
     } catch (e) { toast(e.message, true); }
   },
