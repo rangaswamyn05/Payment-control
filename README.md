@@ -1,4 +1,4 @@
-# Proofline
+# Profitline
 
 Every payment, in or out of an order, is recorded, matched to the order and checked against the bank statement, so the owner always knows what has been received and what is still outstanding.
 
