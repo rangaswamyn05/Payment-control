@@ -351,7 +351,7 @@ async function viewHome() {
 }
 
 // Invoice links: view in the browser, or download the PDF. Open to all three roles.
-const invUrl = (code, pid, pdf) => `/api/invoices/${encodeURIComponent(code)}?${pid ? 'p=' + encodeURIComponent(pid) + '&' : ''}${pdf ? 'format=pdf&' : ''}t=${encodeURIComponent(S.tok)}`;
+const invUrl = (code, pid, pdf) => `/api/invoices/${encodeURIComponent(code)}?${pid ? 'pay=' + encodeURIComponent(pid) + '&' : ''}${pdf ? 'format=pdf&' : ''}t=${encodeURIComponent(S.tok)}`;
 const invLinks = (code, pid) => `<a href="${invUrl(code, pid)}" target="_blank" rel="noopener" style="color:var(--acc);font-weight:600">Invoice</a> · <a href="${invUrl(code, pid, 1)}" download style="color:var(--acc);font-weight:600">PDF</a>`;
 // ---------- My submissions ----------
 async function viewInvoices() {

@@ -78,7 +78,8 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   r = await call('POST', 'statement', { rows: [{ date: '2026-11-25', amount: 30000, ref: 'T2611251118ABC', desc: 'UPI' }] }, mg);
   ok('a later statement clears the pending item', r.j.matched.length === 1);
   { const il = await call('GET', 'invoices', null, ow); ok('statement-validated payments are listed as invoices', il.j.invoices.length > 0, JSON.stringify(il.j).slice(0, 200));
-    for (const row of il.j.invoices.slice(0, 5)) { const rr = await fetch(base + '/api/invoices/' + encodeURIComponent(row.code) + '?p=' + encodeURIComponent(row.paymentId) + '&t=' + ow); ok('invoice link opens for ' + row.no, rr.status === 200, rr.status + ' ' + (await rr.text()).slice(0, 120)); } }
+    { const row = il.j.invoices[0]; const rr = await fetch(base + '/api/index?p=' + encodeURIComponent('invoices/' + row.code) + '&pay=' + encodeURIComponent(row.paymentId) + '&t=' + ow); ok('invoice link works when the host rewrite also sets ?p= (Vercel)', rr.status === 200, rr.status + ' ' + (await rr.text()).slice(0, 100)); }
+    for (const row of il.j.invoices.slice(0, 5)) { const rr = await fetch(base + '/api/invoices/' + encodeURIComponent(row.code) + '?pay=' + encodeURIComponent(row.paymentId) + '&t=' + ow); ok('invoice link opens for ' + row.no, rr.status === 200, rr.status + ' ' + (await rr.text()).slice(0, 120)); } }
   r = await call('GET', 'orders/DEMO-1001', null, mg); ok('order fully system validated', r.j.order.validated === 35000 && r.j.order.validation === 'validated');
 
   // cash and approvals
@@ -414,7 +415,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     ok('auto-approve: invoice created immediately', (await call('GET', 'orders/AA-1', null, ow)).j.invoice === true);
     { const il = await call('GET', 'invoices', null, ow); ok('invoices list: validated payment has an invoice row', il.s === 200 && il.j.invoices.some(i => i.code === 'AA-1' && /^INV-AA-1/.test(i.no) && i.amount === 777), JSON.stringify(il.j).slice(0, 300));
       const ul = await call('GET', 'invoices', null, ua); ok('invoices list: uploader sees their own order invoice', ul.s === 200 && ul.j.invoices.some(i => i.code === 'AA-1'));
-      const pidv = il.j.invoices.find(i => i.code === 'AA-1').paymentId; const pr = await fetch(base + '/api/invoices/AA-1?format=pdf&p=' + pidv + '&t=' + ua); ok('uploader downloads the PDF of their validated payment', pr.status === 200 && /pdf/.test(pr.headers.get('content-type'))); }
+      const pidv = il.j.invoices.find(i => i.code === 'AA-1').paymentId; const pr = await fetch(base + '/api/invoices/AA-1?format=pdf&pay=' + pidv + '&t=' + ua); ok('uploader downloads the PDF of their validated payment', pr.status === 200 && /pdf/.test(pr.headers.get('content-type'))); }
     { const im2 = (await call('POST', 'images', { dataUrl: PNG }, ua)).j.id;
       await call('POST', 'orders', { phone: P(), code: 'AA-2', customer: 'Old client', total: 5000, customerExtra: {}, nextDue: '2030-01-01', firstPayment: { mode: 'upi', amount: 555, date: '2026-11-26', txnId: 'AUTOAPP00000555', imageId: im2 } }, ua);
       const dbm = require('../api/_lib/db'); const ordRow = (await dbm.all('orders')).find(x => x.code === 'AA-2'), payRow = (await dbm.all('payments')).find(x => x.orderCode === 'AA-2');
@@ -473,7 +474,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     let st = await call('POST', 'statement', { rows, accountId: 'acc_demo', headText: csv.slice(0, hi + 1).join('\n') }, dt);
     ok('the sample payments are already validated (10) and the sample statement is accepted again', st.s === 200 && st.j.credits === 12 && plist.filter(x => x.status === 'verified' && x.verifyMethod === 'statement').length === 10, JSON.stringify(st.j).slice(0, 300));
     { const il = await call('GET', 'invoices', null, dt); ok('demo: invoices are on and one invoice per validated payment appears', il.s === 200 && il.j.enabled === true && il.j.invoices.length === 10, JSON.stringify(il.j).slice(0, 200));
-      const one = il.j.invoices[0], pr = await fetch(base + '/api/invoices/' + one.code + '?format=pdf&p=' + one.paymentId + '&t=' + dt); ok('demo: the invoice downloads as a PDF', pr.status === 200 && /pdf/.test(pr.headers.get('content-type'))); }
+      const one = il.j.invoices[0], pr = await fetch(base + '/api/invoices/' + one.code + '?format=pdf&pay=' + one.paymentId + '&t=' + dt); ok('demo: the invoice downloads as a PDF', pr.status === 200 && /pdf/.test(pr.headers.get('content-type'))); }
     const dp2 = await call('GET', 'payments', null, dt); const l2 = dp2.j.payments || dp2.j || [];
     ok('one sample payment is left as unable to validate, one flagged as overpaid', l2.filter(x => x.status === 'client_reported' && x.stmtUnableAt).length === 1 && l2.filter(x => x.status === 'flagged').length === 1, JSON.stringify(l2.map(x => x.status)));
     const main = await call('GET', 'orders', null, ow); ok('the demo orders never show in the real business', (main.j.orders || main.j || []).every(x => !/^DEMO-[A-D]$/.test(x.code)));
@@ -491,7 +492,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     const ol = await call('GET', 'orders', null, ow); const oc = (ol.j.orders || ol.j || []).find ? (ol.j.orders || ol.j).find(x => x.code) : null;
     if (oc) { const od = await call('GET', 'orders/' + encodeURIComponent(oc.code), null, ow); ok('order says invoices are per payment', od.j.invoiceMode === 'payment');
       const pay = (od.j.payments || []).find(x => x.status !== 'rejected');
-      if (pay && od.j.invoice) { const r = await fetch(base + '/api/invoices/' + encodeURIComponent(oc.code) + '?p=' + pay.id + '&t=' + ow, {}); const h = await r.text(); ok('payment invoice shows its own number and GST on top', r.status === 200 && /INV-[^<]*-\d/.test(h) && /18%/.test(h), String(r.status)); } }
+      if (pay && od.j.invoice) { const r = await fetch(base + '/api/invoices/' + encodeURIComponent(oc.code) + '?pay=' + pay.id + '&t=' + ow, {}); const h = await r.text(); ok('payment invoice shows its own number and GST on top', r.status === 200 && /INV-[^<]*-\d/.test(h) && /18%/.test(h), String(r.status)); } }
     await call('PUT', 'settings', { business: { name: 'Acme', address: 'x', taxId: '1', gstRate: 'GST registered (regular)', gstMode: 'excl', gstPct: '18', invoiceMode: 'order' } }, ow); }
   { // sample invoice as a PDF
     const PDF = 'data:application/pdf;base64,JVBERi0xLjQKMSAwIG9iajw8Pj5lbmRvYmoKdHJhaWxlcjw8Pj4KJSVFT0Y=', NOTPDF = 'data:application/pdf;base64,aGVsbG8gbm90IGEgcGRmIGF0IGFsbA==';

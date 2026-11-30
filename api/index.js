@@ -1157,7 +1157,7 @@ async function route(req, res) {
   if (a === 'invoices' && b && m === 'GET') {
     const me = await authed(req, url, 'uploader');
     await ensureInvoices(me);
-    const pid = url.searchParams.get('p'), same = (x, y) => lc(String(x || '').trim()) === lc(String(y || '').trim());
+    const pid = url.searchParams.get('pay') || url.searchParams.getAll('p').find(x => /^pay_/.test(x)) || null, same = (x, y) => lc(String(x || '').trim()) === lc(String(y || '').trim());
     const pay1 = pid ? await db.get('payments', pid) : null;
     const allOrders = await db.all('orders');
     const o = (pay1 && allOrders.find(x => same(x.code, pay1.orderCode))) || allOrders.find(x => same(x.code, b));
