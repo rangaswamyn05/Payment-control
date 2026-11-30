@@ -263,6 +263,13 @@ function parseInvoiceStyle(text) {
   let best = [];
   for (const l of lines) { const hits = [...l.matchAll(HEAD)].map(m => m[1]); if (hits.length >= 3 && hits.length > best.length && l.length < 140) best = hits; }
   st.columns = best.map(x => x.replace(/\b\w/g, c => c.toUpperCase())).filter((x, i, a) => a.indexOf(x) === i).slice(0, 8);
+  { const m = /(?:invoice\s*(?:no|number|#)\.?|inv\.? no\.?)\s*[:\-]?\s*([A-Za-z0-9\/\-_.]*\d)/i.exec(text);
+    if (m) { const tok = m[1], dm = /(\d+)$/.exec(tok); if (dm) st.numFormat = { prefix: tok.slice(0, tok.length - dm[1].length).slice(0, 20), width: dm[1].length, last: Number(dm[1]), example: tok.slice(0, 30) }; } }
+  st.taxSplit = /\bcgst\b/i.test(text) && /\bsgst\b/i.test(text) ? 'cgst-sgst' : /\bigst\b/i.test(text) ? 'igst' : '';
+  st.amountWords = /amount\s*(chargeable\s*)?\(?in words\)?|rupees\s.*only/i.test(text);
+  st.paidLabel = (/\b(amount paid|paid|advance received|received)\b/i.exec(text) || [''])[0].slice(0, 30);
+  st.balanceLabel = (/\b(balance due|balance|amount due|due)\b/i.exec(text) || [''])[0].slice(0, 30);
+  st.headerLines = lines.slice(0, 8).filter(l => !/^(tax invoice|invoice|proforma invoice|original for recipient|duplicate)/i.test(l) && l.length <= 80).slice(0, 4);
   const has = re => re.test(text);
   if (has(/\b(hsn|sac)\b/i)) st.missing.push('HSN or SAC code');
   if (has(/\b(cgst|sgst|igst|utgst)\b/i)) st.missing.push('CGST and SGST (or IGST) split');

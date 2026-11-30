@@ -503,6 +503,15 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     r3 = await call('POST', 'images', { dataUrl: NOTPDF, kind: 'sample' }, ow); ok('a file that is not really a PDF is refused', r3.s === 400);
     r3 = await call('PUT', 'settings', { invoiceSampleId: pid }, ow); ok('the PDF can be saved as the sample', r3.s === 200);
     r3 = await call('PUT', 'settings', { invoiceSampleId: '' }, ow); }
+    { // sample invoice drives the layout, wording and numbering
+      const sample = 'TAX INVOICE\nSample Studio\nInvoice No: BP/26/0041\nBill To: X\nDescription HSN Qty Rate CGST SGST Amount\nTotal\nAmount in words: Rupees Five Thousand Only\nThank you for your business\nAuthorised Signatory';
+      let sr = await call('POST', 'invoice-style', { text: sample, imageId: (await call('POST', 'images', { dataUrl: PNG }, ow)).j.id }, ow); ok('sample read: columns, number format, amount in words', sr.s === 200 && sr.j.style && sr.j.style.numFormat && sr.j.style.numFormat.prefix === 'BP/26/' && sr.j.style.columns.length >= 3 && sr.j.style.amountWords === true, JSON.stringify(sr.j).slice(0, 300));
+      const il2 = await call('GET', 'invoices', null, ow); const r0 = il2.j.invoices[0];
+      ok('invoice numbers follow the sample format', il2.j.invoices.every(x => /^BP\/26\/\d{4}$/.test(x.no)), JSON.stringify(il2.j.invoices.map(x => x.no)));
+      const hr = await fetch(base + '/api/invoices/' + encodeURIComponent(r0.code) + '?pay=' + encodeURIComponent(r0.paymentId) + '&t=' + ow); const ht = await hr.text();
+      ok('invoice uses the sample columns and wording', hr.status === 200 && /<th[^>]*>Rate<\/th>/.test(ht) && /CGST/.test(ht) && /SGST/.test(ht) && /Amount in words: Indian Rupees/.test(ht) && /TAX INVOICE/i.test(ht) && ht.includes(r0.no));
+      const pr2 = await fetch(base + '/api/invoices/' + encodeURIComponent(r0.code) + '?format=pdf&pay=' + encodeURIComponent(r0.paymentId) + '&t=' + ow); const pb = Buffer.from(await pr2.arrayBuffer()); ok('PDF invoice builds with the sample columns', pr2.status === 200 && pb.slice(0, 4).toString() === '%PDF');
+      await call('POST', 'invoice-style', { text: 'Invoice\nDescription Qty Rate Amount', imageId: sr.j.style.imageId }, ow); }
   { // backup, then start fresh (last, it empties everything)
     let r2 = await call('GET', 'data/backup', null, mg); ok('manager cannot take the backup', r2.s === 403);
     r2 = await call('POST', 'data/start-fresh', { confirm: 'START FRESH' }, ow); ok('start fresh needs a backup first', r2.s === 409 && r2.j.needBackup === true, JSON.stringify(r2.j));

@@ -334,7 +334,18 @@ async function ensureInvoices(me) {
     for (const o of orders) if (o.status === 'pending' && pays.some(p => p.orderCode === o.code && VERIFIED.includes(p.status) && p.status !== 'rejected')) await approveOnValidation(me, o.code);
     orders = await db.all('orders'); invs = await db.all('invoices');
     const have = new Set(invs.map(i => i.orderCode));
+    const nf = (settings.invoiceStyle || {}).numFormat;
+    if (nf && (settings.business || {}).invoiceMode !== 'order') {
+      const vp = pays.filter(p => VERIFIED.includes(p.status) && p.status !== 'rejected');
+      let last = Math.max(nf.last || 0, ...vp.map(p => { const x = p.invoiceNo && String(p.invoiceNo).startsWith(nf.prefix) ? Number(String(p.invoiceNo).slice(nf.prefix.length)) : 0; return isFinite(x) ? x : 0; }));
+      for (const p of vp.filter(x => !x.invoiceNo).sort((x, y) => String(x.verifiedAt || x.created || '').localeCompare(String(y.verifiedAt || y.created || '')))) { last++; await db.update('payments', p.id, { invoiceNo: nf.prefix + String(last).padStart(nf.width, '0') }); }
+    }
     for (const o of orders) { if (have.has(o.code) || !['open', 'closed'].includes(o.status)) continue; await db.insert('invoices', { orderCode: o.code, no: 'INV-' + o.code, generatedBy: o.approvedBy || 'System' }); have.add(o.code); }
+    invs = await db.all('invoices');
+    if (nf && (settings.business || {}).invoiceMode === 'order') {
+      let last = Math.max(nf.last || 0, ...invs.map(x => x.styledNo ? Number(String(x.no).slice(nf.prefix.length)) || 0 : 0));
+      for (const x of invs.filter(y => !y.styledNo).sort((a, b2) => String(a.created || '').localeCompare(String(b2.created || '')))) { last++; await db.update('invoices', x.id, { no: nf.prefix + String(last).padStart(nf.width, '0'), styledNo: true }); }
+    }
   } catch (e) { /* never block the page */ }
 }
 async function afterApprove(me, o, settings) {
@@ -387,6 +398,45 @@ async function applyAdjust(me, o, r, settings) {
   return n;
 }
 
+
+// Columns, in the sample's own order and words, filled from what we know about the payment.
+function styledCols(sty) {
+  const out = [], seen = new Set(), add = (k, h, r) => { if (!seen.has(k)) { seen.add(k); out.push({ k, h, r: !!r }); } };
+  for (const c of sty.columns || []) { const x = String(c).toLowerCase();
+    if (/descr|particular|item|product|service/.test(x)) add('desc', c);
+    else if (/qty|quantity/.test(x)) add('qty', c, 1);
+    else if (/rate|price/.test(x)) add('rate', c, 1);
+    else if (/taxable/.test(x)) add('net', c, 1);
+    else if (/cgst/.test(x)) add('cgst', c, 1);
+    else if (/sgst|utgst/.test(x)) add('sgst', c, 1);
+    else if (/igst/.test(x)) add('igst', c, 1);
+    else if (/^(gst|tax)$/.test(x)) add('gst', c, 1);
+    else if (/amount|total/.test(x)) add('amt', c, 1); }
+  if (!seen.has('desc')) out.unshift({ k: 'desc', h: 'Description', r: false });
+  if (!seen.has('amt')) add('amt', 'Amount', 1);
+  return out;
+}
+function styledRow(cols, o, p, s) {
+  const d = (o.item ? o.item + ' - ' : 'Payment against order ' + o.code + ' - ') + String(p.date || '').slice(0, 10) + ' (' + p.mode + ')';
+  const half = r2(s.gst / 2), v = { desc: d, qty: '1', rate: inr(s.net), net: inr(s.net), cgst: s.gst ? inr(half) : '-', sgst: s.gst ? inr(r2(s.gst - half)) : '-', igst: '-', gst: s.gst ? inr(s.gst) : '-', amt: inr(s.tot) };
+  return cols.map(c => v[c.k]);
+}
+function styledTotals(cols, sp) {
+  const t = { net: r2(sp.reduce((a, x) => a + x.net, 0)), gst: r2(sp.reduce((a, x) => a + x.gst, 0)), tot: r2(sp.reduce((a, x) => a + x.tot, 0)) };
+  return cols.map((c, i) => i === 0 ? 'Total' : c.k === 'net' ? inr(t.net) : c.k === 'amt' ? inr(t.tot) : c.k === 'gst' ? inr(t.gst) : c.k === 'cgst' ? inr(r2(t.gst / 2)) : c.k === 'sgst' ? inr(r2(t.gst - r2(t.gst / 2))) : '');
+}
+function inWords(n) {
+  n = Math.round(n); if (!(n >= 0) || n > 999999999) return '';
+  const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'], b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const two = x => x < 20 ? a[x] : b[Math.floor(x / 10)] + (x % 10 ? ' ' + a[x % 10] : '');
+  const three = x => (x >= 100 ? a[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
+  if (n === 0) return 'Zero';
+  const parts = [[10000000, 'Crore'], [100000, 'Lakh'], [1000, 'Thousand']]; let out = '';
+  for (const [u, nm] of parts) { const q = Math.floor(n / u); if (q) { out += (out ? ' ' : '') + (q < 100 ? two(q) : three(q)) + ' ' + nm; n %= u; } }
+  if (n) out += (out ? ' ' : '') + three(n);
+  return out;
+}
+const wordsLine = amt => 'Amount in words: Indian Rupees ' + inWords(amt) + ' Only';
 function esc(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function invoiceHtml(o, v, inv, settings, pays, single) {
   const b = settings.business, sty = settings.invoiceStyle || {};
@@ -398,8 +448,8 @@ function invoiceHtml(o, v, inv, settings, pays, single) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(inv.no)}</title><style>body{font:15px system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 20px;color:#111}h1{font-size:22px;margin:0}table{width:100%;border-collapse:collapse;margin:14px 0}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}.r{text-align:right}.big{font-size:18px;font-weight:700}@media print{.np{display:none}}</style></head><body>
 <div style="display:flex;justify-content:space-between"><div><h1>${esc(b.name || settings.businessName || 'Invoice')}</h1><div>${esc(b.address)}</div><div>${esc(b.contact)}</div><div>${b.taxNA ? '' : 'GST / Tax no: ' + esc(b.taxId)}</div></div><div style="text-align:right"><div class="big">${esc(sty.title || 'Invoice')} ${esc(inv.no)}</div><div>${esc(String(inv.created || '').slice(0, 10))}</div></div></div>
 <hr><div><b>${esc(sty.billTo ? sty.billTo.replace(/^./, c => c.toUpperCase()) : 'Bill to')}:</b> ${esc(o.customer)}</div>${extra}<div>Phone: ${esc(o.phone || '')}</div><div>Order: ${esc(o.code)}</div>${o.item ? `<div>Product / service: <b>${esc(o.item)}</b>${o.units ? ' &times; ' + esc(String(o.units)) + ' unit' + (o.units === 1 ? '' : 's') : ''}</div>` : ''}
-<table><tr><th>Date</th><th>Mode</th><th class="r">Amount before GST</th><th class="r">GST</th><th class="r">Total</th></tr>${rows}<tr><td colspan="2"><b>Total</b></td><td class="r"><b>${esc(inr(tn))}</b></td><td class="r"><b>${esc(inr(tg))}</b></td><td class="r"><b>${esc(inr(tt))}</b></td></tr></table>
-<table><tr><td>Order total</td><td class="r big">${esc(inr(o.total))}</td></tr><tr><td>${single ? 'Paid up to this payment' : 'Paid so far'}</td><td class="r">${esc(inr(v.collected))}</td></tr><tr><td>Balance</td><td class="r big">${esc(inr(v.outstanding))}</td></tr></table>
+${(sty.columns || []).length >= 3 ? (() => { const sc = styledCols(sty); return `<table><tr>${sc.map(c => `<th class="${c.r ? 'r' : ''}">${esc(c.h)}</th>`).join('')}</tr>${live.map((p, i) => `<tr>${styledRow(sc, o, p, sp[i]).map((x, j) => `<td class="${sc[j].r ? 'r' : ''}">${esc(x)}</td>`).join('')}</tr>`).join('')}<tr>${styledTotals(sc, sp).map((x, j) => `<td class="${sc[j].r ? 'r' : ''}"><b>${esc(x)}</b></td>`).join('')}</tr></table>${sty.amountWords ? `<div style="font-size:13px">${esc(wordsLine(tt))}</div>` : ''}`; })() : `<table><tr><th>Date</th><th>Mode</th><th class="r">Amount before GST</th><th class="r">GST</th><th class="r">Total</th></tr>${rows}<tr><td colspan="2"><b>Total</b></td><td class="r"><b>${esc(inr(tn))}</b></td><td class="r"><b>${esc(inr(tg))}</b></td><td class="r"><b>${esc(inr(tt))}</b></td></tr></table>`}
+<table><tr><td>Order total</td><td class="r big">${esc(inr(o.total))}</td></tr><tr><td>${single ? 'Paid up to this payment' : (sty.paidLabel ? sty.paidLabel.replace(/^./, c => c.toUpperCase()) + ' so far' : 'Paid so far')}</td><td class="r">${esc(inr(v.collected))}</td></tr><tr><td>Balance</td><td class="r big">${esc(inr(v.outstanding))}</td></tr></table>
 ${(sty.footer || []).map(l => `<div style="color:#444;font-size:13px;margin-top:4px">${esc(l)}</div>`).join('')}
 <p class="np"><button onclick="print()">Print or save as PDF</button></p></body></html>`;
 }
@@ -428,19 +478,31 @@ function invoicePdf(o, v, inv, settings, pays, single) {
   put('Phone: ' + (o.phone || ''), 10); put('Order: ' + o.code, 10);
   if (o.item) put('Product / service: ' + o.item + (o.units ? ' x ' + o.units + ' unit' + (o.units === 1 ? '' : 's') : ''), 10, { bold: true });
   y += 8;
+  if ((sty.columns || []).length >= 3) {
+    const sc = styledCols(sty), n = sc.length, descW = n <= 3 ? 250 : n === 4 ? 200 : 160, rest = (R - L - descW) / Math.max(1, n - 1);
+    const xs = sc.map((c, i) => i === 0 ? L : (L + descW + rest * i)), cell = (i, t, size, o2) => { const c = sc[i]; if (c.r) d.text(i === 0 ? L : L + descW + rest * i, y, t, size, { ...o2, align: 'right' }); else d.text(xs[i], y, i === 0 && size === 10 ? (d.wrap(t, size, descW - 8)[0] || '') : t, size, o2); };
+    const hd = () => { d.line(L, y - 12, R, 0.8, 0.5); sc.forEach((c, i) => { if (c.r) d.text(L + descW + rest * (i + 1) - 4, y, c.h, 8, { bold: true, align: 'right' }); else d.text(xs[i], y, c.h, 8, { bold: true }); }); y += 8; d.line(L, y, R, 0.8, 0.5); y += 14; };
+    const rw = (vals, bold) => sc.forEach((c, i) => { const t = String(vals[i] == null ? '' : vals[i]); if (c.r) d.text(L + descW + rest * (i + 1) - 4, y, t, 9, { bold, align: 'right' }); else d.text(xs[i], y, (d.wrap(t, 9, descW - 8, bold)[0] || ''), 9, { bold }); });
+    hd();
+    live.forEach((p, i) => { if (y > 760) { d.page(); y = 56; hd(); } rw(styledRow(sc, o, p, sp[i])); y += 8; d.line(L, y, R, 0.4, 0.88); y += 14; });
+    if (y > 700) { d.page(); y = 56; }
+    rw(styledTotals(sc, sp), true); y += 22;
+    if (sty.amountWords) { for (const ln of d.wrap(wordsLine(tt), 9, R - L)) { d.text(L, y, ln, 9); y += 13; } y += 8; }
+  } else {
   const cols = gm ? [L, 150, 360, 450, R] : [L, 200, 0, 0, R];
-  const head = () => { d.line(L, y - 12, R, 0.8, 0.5); d.text(cols[0], y, 'Date', 9, { bold: true }); d.text(cols[1], y, 'Mode', 9, { bold: true }); if (gm) { d.text(cols[2], y, 'Amount before GST', 9, { bold: true, align: 'right' }); d.text(cols[3], y, 'GST', 9, { bold: true, align: 'right' }); } d.text(cols[4], y, 'Total', 9, { bold: true, align: 'right' }); y += 8; d.line(L, y, R, 0.8, 0.5); y += 16; };
-  head();
-  live.forEach((p, i) => {
-    if (y > 760) { d.page(); y = 56; head(); }
-    d.text(cols[0], y, String(p.date || '').slice(0, 10), 10); d.text(cols[1], y, p.mode, 10);
-    if (gm) { d.text(cols[2], y, inr(sp[i].net), 10, { align: 'right' }); d.text(cols[3], y, inr(sp[i].gst) + ' (' + gr + '%)', 10, { align: 'right' }); }
-    d.text(cols[4], y, inr(sp[i].tot), 10, { align: 'right' }); y += 8; d.line(L, y, R, 0.4, 0.88); y += 14;
-  });
-  if (y > 700) { d.page(); y = 56; }
-  d.text(cols[0], y, 'Total', 10, { bold: true });
-  if (gm) { d.text(cols[2], y, inr(tn), 10, { bold: true, align: 'right' }); d.text(cols[3], y, inr(tg), 10, { bold: true, align: 'right' }); }
-  d.text(cols[4], y, inr(tt), 10, { bold: true, align: 'right' }); y += 30;
+    const head = () => { d.line(L, y - 12, R, 0.8, 0.5); d.text(cols[0], y, 'Date', 9, { bold: true }); d.text(cols[1], y, 'Mode', 9, { bold: true }); if (gm) { d.text(cols[2], y, 'Amount before GST', 9, { bold: true, align: 'right' }); d.text(cols[3], y, 'GST', 9, { bold: true, align: 'right' }); } d.text(cols[4], y, 'Total', 9, { bold: true, align: 'right' }); y += 8; d.line(L, y, R, 0.8, 0.5); y += 16; };
+    head();
+    live.forEach((p, i) => {
+      if (y > 760) { d.page(); y = 56; head(); }
+      d.text(cols[0], y, String(p.date || '').slice(0, 10), 10); d.text(cols[1], y, p.mode, 10);
+      if (gm) { d.text(cols[2], y, inr(sp[i].net), 10, { align: 'right' }); d.text(cols[3], y, inr(sp[i].gst) + ' (' + gr + '%)', 10, { align: 'right' }); }
+      d.text(cols[4], y, inr(sp[i].tot), 10, { align: 'right' }); y += 8; d.line(L, y, R, 0.4, 0.88); y += 14;
+    });
+    if (y > 700) { d.page(); y = 56; }
+    d.text(cols[0], y, 'Total', 10, { bold: true });
+    if (gm) { d.text(cols[2], y, inr(tn), 10, { bold: true, align: 'right' }); d.text(cols[3], y, inr(tg), 10, { bold: true, align: 'right' }); }
+    d.text(cols[4], y, inr(tt), 10, { bold: true, align: 'right' }); y += 30;
+  }
   const kv = (k, val, big) => { d.text(L, y, k, big ? 12 : 10, { bold: big }); d.text(R, y, val, big ? 14 : 10, { bold: big, align: 'right' }); y += big ? 24 : 20; };
   kv('Order total', inr(o.total), true); kv(single ? 'Paid up to this payment' : 'Paid so far', inr(v.collected)); kv('Balance', inr(v.outstanding), true);
   y += 6; for (const l of (sty.footer || [])) for (const ln of d.wrap(l, 9, R - L)) { d.text(L, y, ln, 9, { color: GREY }); y += 13; }
@@ -1149,7 +1211,7 @@ async function route(req, res) {
       const op = pays.filter(p => p.orderCode === o.code && p.status !== 'rejected');
       if (!mgr && o.createdById !== me.id && !op.some(p => p.createdBy === me.id)) continue;
       if (imode === 'order') { const v = orderView(o, pays); rows.push({ no: inv.no, code: o.code, customer: o.customer, amount: v.collected, date: String(inv.created || o.created || '').slice(0, 10), paymentId: '' }); }
-      else for (const p of op.filter(x => VERIFIED.includes(x.status))) rows.push({ no: inv.no + '-' + (p.seq || 1), code: o.code, customer: o.customer, amount: p.amount, date: String(p.date || '').slice(0, 10), mode: p.mode, paymentId: p.id });
+      else for (const p of op.filter(x => VERIFIED.includes(x.status))) rows.push({ no: p.invoiceNo || (inv.no + '-' + (p.seq || 1)), code: o.code, customer: o.customer, amount: p.amount, date: String(p.date || '').slice(0, 10), mode: p.mode, paymentId: p.id });
     }
     rows.sort((x, y) => (y.date || '').localeCompare(x.date || ''));
     return send(res, 200, { invoiceMode: imode, enabled: !(st.business && st.business.noInvoice), invoices: rows });
@@ -1170,7 +1232,7 @@ async function route(req, res) {
     const st = await getSettings(), one = pid ? pays.find(x => x.id === pid && VERIFIED.includes(x.status)) : null;
     if (pid && !one) throw new HttpErr(404, pay1 ? `This payment is "${pay1.status}", not validated yet. Its invoice is created once the payment is validated.` : 'Payment not found');
     let args;
-    if (one) { const upto = pays.filter(x => x.status !== 'rejected' && (x.seq || 0) <= (one.seq || 0)); args = [o, orderView(o, upto), { ...inv, no: inv.no + '-' + (one.seq || 1) }, st, [one], true]; }
+    if (one) { const upto = pays.filter(x => x.status !== 'rejected' && (x.seq || 0) <= (one.seq || 0)); args = [o, orderView(o, upto), { ...inv, no: one.invoiceNo || (inv.no + '-' + (one.seq || 1)) }, st, [one], true]; }
     else args = [o, orderView(o, pays), inv, st, pays];
     res.statusCode = 200;
     if (url.searchParams.get('format') === 'pdf') {
