@@ -170,6 +170,8 @@ fs.mkdirSync('/tmp/pcshots', { recursive: true });
 
   { const pgI = await newPage(390, 844); await login(pgI, 'uploader'); await pgI.goto(base + '/#/invoices'); await pgI.waitForSelector('h1:has-text("Invoices")'); ok('Invoices page opens for an uploader', /Invoices/.test(await pgI.textContent('main'))); await pgI.close(); }
   { const pgF = await newPage(390, 844); await pgF.goto(base + '/#/login'); await pgF.waitForSelector('#fgt'); await pgF.click('#fgt'); await pgF.waitForSelector('#rf'); ok('Forgot password opens the reset form', /Reset code/.test(await pgF.textContent('body'))); await pgF.close(); }
+  { const pgB = await newPage(390, 844); await login(pgB, 'uploader'); await pgB.goto(base + '/#/home'); await pgB.waitForSelector('.fbfab'); ok('uploader sees a floating Feedback button', /Feedback/.test(await pgB.textContent('.fbfab')));
+    await pgB.click('.fbfab'); await pgB.waitForSelector('#fb_go'); ok('it opens the feedback form', true); await pgB.close(); }
   // ---- amount confirmation buttons are shown and unblock the form
   { const pgA = await newPage(390, 844); await login(pgA, 'uploader'); await pgA.goto(base + '/#/add'); await pgA.waitForSelector('#pz');
     await pgA.evaluate(() => { S.add.P.preview = 'data:image/png;base64,iVBORw0KGgo='; S.add.P.amount = '20000'; S.add.P.amtAlts = ['20000', 2000]; S.add.P.amtOk = false; render(); });
