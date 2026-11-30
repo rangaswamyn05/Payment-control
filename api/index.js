@@ -72,12 +72,26 @@ const DEMO_ORDERS = [
   { code: 'DEMO-D', customer: 'Demo client D (family portraits)', total: 10000, phone: '9000000004', pays: [
     ['2026-11-24T22:03', 2000, '111279719729', '751d51ca'], ['2026-11-25', 4000, '632933077307', '3fac7928'], ['2026-11-26', 4500, '133371160070', '81ff5425']] },
 ];
+// Invoices are on in the sample business: one invoice per validated payment, so reviewers see them appear after the sample statement is checked.
+const DEMO_UNMATCHED = '111267979197';
+async function demoInvoices() {
+  const st = await getSettings(), b = st.business || {};
+  if (b.noInvoice || b.invoiceAns !== 'yes' || b.invoiceMode !== 'payment') await saveSettings({ business: { ...b, noInvoice: false, invoiceAns: 'yes', invoiceMode: 'payment', contact: b.contact || 'demo@paymentcontrol.app' } });
+  // The sample payments start already checked against the sample statement (10 matched, 1 not found, 1 over-paid)
+  for (const p of await db.all('payments')) {
+    if (!p.demo || p.status !== 'client_reported' || p.stmtUnableAt) continue;
+    if (p.txnId === DEMO_UNMATCHED) await db.update('payments', p.id, { stmtUnableAt: '2026-11-27T09:00:00.000Z', stmtReason: 'a credit of the same amount exists but its transaction or reference number does not match' });
+    else await db.update('payments', p.id, { status: 'verified', reason: '', verifyMethod: 'statement', accountId: 'acc_demo', accountProof: 'Account ending 4321', verifiedBy: 'Bank statement', verifiedAt: '2026-11-27T09:00:00.000Z', verifyNote: 'Matched on amount, reference number, date with the sample bank statement.' });
+  }
+  const have = new Set((await db.all('invoices')).map(i => i.orderCode));
+  for (const o of DEMO_ORDERS) if (!have.has(o.code) && (await db.all('orders')).some(x => x.code === o.code)) await db.insert('invoices', { orderCode: o.code, no: 'INV-' + o.code, generatedBy: 'Demo' });
+}
 async function ensureDemoOrg() {
-  if ((await db.allGlobal('users')).some(u => u.username === 'demo.owner')) return;
+  if ((await db.allGlobal('users')).some(u => u.username === 'demo.owner')) { db.setOrg(DEMO_ORG); await demoInvoices(); return; }
   db.setOrg(DEMO_ORG);
   const fs = require('fs'), path = require('path');
   await db.insert('settings', { id: 'main', businessName: 'Demo Photo Studio', noDemo: true, demoOrg: true, onboarded: true,
-    business: { name: 'Demo Photo Studio', address: '12 Demo Road, Bengaluru', taxNA: true, gstRate: 'Not registered', noInvoice: true, invoiceAns: 'no', kind: 'Service', industry: 'Photography' },
+    business: { name: 'Demo Photo Studio', address: '12 Demo Road, Bengaluru', taxNA: true, gstRate: 'Not registered', noInvoice: false, invoiceAns: 'yes', invoiceMode: 'payment', contact: 'demo@paymentcontrol.app', kind: 'Service', industry: 'Photography' },
     accounts: [{ id: 'acc_demo', name: 'Demo Photo Studio', bank: 'Demo Bank', last4: '4321', upi: [] }] });
   const mk = (name, username, role) => db.insert('users', { name, username, role, active: true, pw: A.hashPassword('demo1234'), demo: true });
   await mk('Demo Owner', 'demo.owner', 'owner'); await mk('Demo Manager', 'demo.manager', 'manager');
@@ -90,9 +104,10 @@ async function ensureDemoOrg() {
       let imageId = '';
       try { const b64 = fs.readFileSync(path.join(__dirname, '_lib', 'demo', file + '.jpg')).toString('base64'); imageId = (await db.insert('images', { dataUrl: 'data:image/jpeg;base64,' + b64, createdBy: up.id })).id; } catch (e) { /* the sample works without the picture */ }
       const over = paid > o.total + 0.005;
-      await db.insert('payments', { orderCode: o.code, mode: 'upi', amount, date: when, txnId, seq, seqReason: '', payer: o.customer.split(' (')[0], payee: 'Demo Photo Studio', imageId, note: '', status: over ? 'flagged' : 'client_reported', reason: over ? 'overpayment' : '', approval: '', createdBy: up.id, createdByName: up.name, ocr: 'high', attention: over, demo: true, created: when.slice(0, 10) + 'T10:00:00.000Z' });
+      await db.insert('payments', { orderCode: o.code, mode: 'upi', amount, date: when, txnId, seq, seqReason: '', payer: o.customer.split(' (')[0], payee: 'Demo Photo Studio', imageId, note: '', ...(over ? { status: 'flagged', reason: 'overpayment' } : txnId === DEMO_UNMATCHED ? { status: 'client_reported', reason: '', stmtUnableAt: '2026-11-27T09:00:00.000Z', stmtReason: 'a credit of the same amount exists but its transaction or reference number does not match' } : { status: 'verified', reason: '', verifyMethod: 'statement', accountId: 'acc_demo', accountProof: 'Account ending 4321', verifiedBy: 'Bank statement', verifiedAt: '2026-11-27T09:00:00.000Z', verifyNote: 'Matched on amount, reference number, date with the sample bank statement.' }), approval: '', createdBy: up.id, createdByName: up.name, ocr: 'high', attention: over, demo: true, created: when.slice(0, 10) + 'T10:00:00.000Z' });
     }
   }
+  await demoInvoices();
 }
 
 async function authed(req, url, min) {
