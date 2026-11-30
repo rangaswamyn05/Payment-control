@@ -185,6 +185,36 @@ function dueInfo(o, collected, outstanding) {
   } else if (o.nextDue) date = o.nextDue;
   return date ? { date, amount, overdue: date < todayIST() } : null;
 }
+// ----- AI triage of feedback and escalations (needs ANTHROPIC_API_KEY; without it notes simply stay "received")
+const AI_SYS = 'You are the support assistant inside "Payment Control", a payment tracking app for small businesses in India. Roles: uploader, manager, owner. Payments are reported by screenshot, validated by bank statement upload (Validated by system) or by hand (Validated manually); cash needs the owner approval. A user sent feedback or reported a problem. Read the message, any screenshots and the conversation so far. Choose one verdict: "resolved" if you can fully explain the cause and give clear steps the user can follow inside the app (you cannot change code or data yourself); "needs_info" if you need one specific answer from the user; "needs_human" if it needs the builder (a real bug, a missing feature, or anything you are not sure about). Never invent app features. Answer with JSON only: {"verdict":"resolved|needs_info|needs_human","reply":"short plain-English message to the user","summary":"one line for the builder"}';
+async function aiTriage(r) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  try {
+    const content = [];
+    for (const id of [...(r.imageIds || []), r.flowImageId].filter(Boolean).slice(0, 4)) {
+      const img = await db.get('images', id); const m = img && /^data:(image\/(?:jpeg|png|webp|gif));base64,(.+)$/s.exec(img.dataUrl || '');
+      if (m) content.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } });
+    }
+    const thread = (r.thread || []).map(x => (x.from === 'ai' ? 'Assistant: ' : 'User: ') + x.text).join('\n');
+    content.push({ type: 'text', text: `Kind: ${r.label || r.type}\nMessage: ${r.text || '(screenshot only)'}${r.manualSteps ? '\nManual steps today: ' + r.manualSteps : ''}${thread ? '\nConversation so far:\n' + thread : ''}` });
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
+    const res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: JSON.stringify({ model: process.env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 600, system: AI_SYS, messages: [{ role: 'user', content }] }) });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const j = await res.json(); const txt = ((j.content || []).find(x => x.type === 'text') || {}).text || '';
+    const o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
+    if (!['resolved', 'needs_info', 'needs_human'].includes(o.verdict)) return null;
+    return { verdict: o.verdict, reply: String(o.reply || '').slice(0, 1200), summary: String(o.summary || '').slice(0, 300) };
+  } catch (e) { return null; }
+}
+async function applyTriage(r) {
+  const a = await aiTriage(r);
+  if (!a) return;
+  const status = a.verdict === 'resolved' ? 'resolved' : a.verdict === 'needs_info' ? 'needs_you' : 'with_builder';
+  await db.update('requests', r.id, { status, reply: a.reply, aiSummary: a.summary, aiAt: new Date().toISOString(), thread: [...(r.thread || []), { from: 'ai', text: a.reply, at: new Date().toISOString() }] });
+}
+
 function orderView(o, allPays) {
   const pays = allPays.filter(p => p.orderCode === o.code);
   const s = sums(pays);
@@ -1166,7 +1196,7 @@ async function route(req, res) {
   if (a === 'ideas') {
     const me = await authed(req, url, 'uploader');
     const all = (await db.all('requests')).filter(r => r.kind === 'idea');
-    if (!b && m === 'GET') return send(res, 200, { ideas: (me.role === 'owner' ? all : all.filter(r => r.byId === me.id)).reverse().map(r => ({ id: r.id, type: r.type, text: r.text, manualSteps: r.manualSteps || '', flowImageId: r.flowImageId || '', imageIds: r.imageIds || [], rating: r.rating || '', by: r.by, status: r.status, reply: r.reply || '', created: r.created })) });
+    if (!b && m === 'GET') return send(res, 200, { ideas: (me.role === 'owner' ? all : all.filter(r => r.byId === me.id)).reverse().map(r => ({ id: r.id, type: r.type, text: r.text, manualSteps: r.manualSteps || '', flowImageId: r.flowImageId || '', imageIds: r.imageIds || [], rating: r.rating || '', by: r.by, status: r.status, reply: r.reply || '', mine: r.byId === me.id, created: r.created })) });
     if (!b && m === 'POST') {
       const body = await readBody(req);
       const type = body.type === 'problem' ? 'problem' : 'feedback';
@@ -1179,7 +1209,17 @@ async function route(req, res) {
       const kindLabel = ['idea', 'broken', 'confusing', 'praise'].includes(body.label) ? body.label : '';
       const r = await db.insert('requests', { kind: 'idea', type, label: kindLabel, rating, text, manualSteps: String(body.manualSteps || '').trim().slice(0, 2000), flowImageId, imageIds, by: me.name, byId: me.id, byRole: me.role, status: 'received', reply: '' });
       await audit(me, type === 'problem' ? 'business_problem_sent' : 'feedback_sent', 'idea', r.id, text.slice(0, 80));
+      if (kindLabel !== 'praise' && (text.length >= 5 || imageIds.length || flowImageId)) await applyTriage(r);
       return send(res, 200, { ok: true, id: r.id });
+    }
+    if (b && c === 'answer' && m === 'POST') {
+      const r = (await db.all('requests')).find(x => x.id === b && x.kind === 'idea');
+      if (!r || r.byId !== me.id) throw new HttpErr(404, 'Not found');
+      const body = await readBody(req), txt = String(body.text || '').trim().slice(0, 1500);
+      if (txt.length < 2) throw new HttpErr(400, 'Write your answer first');
+      const upd = await db.update('requests', r.id, { status: 'received', thread: [...(r.thread || []), { from: 'user', text: txt, at: new Date().toISOString() }] });
+      await applyTriage({ ...r, ...(upd || {}), thread: [...(r.thread || []), { from: 'user', text: txt }] });
+      return send(res, 200, { ok: true });
     }
   }
   if (a === 'requests') {
@@ -1478,7 +1518,7 @@ async function route(req, res) {
       fieldEdits: ['amount', 'date', 'txnId', 'refNo', 'payer', 'payee'].map(f => ({ field: f, n: real.filter(p => (p.edited || []).includes(f)).length })),
       statementChecked: judged.length, statementMatched: judged.filter(p => p.verifyMethod === 'statement').length, statementMatchPct: pct(judged.filter(p => p.verifyMethod === 'statement').length, judged.length),
     };
-    const fb = reqs.filter(r => r.kind === 'idea').reverse().map(r => ({ id: r.id, business: nameOf[orgOf(r)] || '(no name)', by: r.by, role: r.byRole || '', type: r.type, label: r.label || '', rating: r.rating || '', flowImageId: r.flowImageId || '', text: r.text, manualSteps: r.manualSteps || '', created: r.created, status: r.status }));
+    const fb = reqs.filter(r => r.kind === 'idea').reverse().map(r => ({ id: r.id, business: nameOf[orgOf(r)] || '(no name)', by: r.by, role: r.byRole || '', type: r.type, label: r.label || '', rating: r.rating || '', flowImageId: r.flowImageId || '', text: r.text, manualSteps: r.manualSteps || '', imageIds: r.imageIds || [], reply: r.reply || '', aiSummary: r.aiSummary || '', created: r.created, status: r.status }));
     return send(res, 200, { businesses, hidden: hiddenList, metrics, feedback: fb, ups: fb.filter(f => f.rating === 'up').length, downs: fb.filter(f => f.rating === 'down').length });
   }
 
