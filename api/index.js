@@ -738,7 +738,24 @@ async function route(req, res) {
       const list = (await db.all('orders')).filter(o => o.createdById === me.id).reverse();
       const allPays = await db.all('payments');
       const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
-      return send(res, 200, { invoiceMode: imode, orders: list.map(o => { const v = orderView(o, allPays); const invoice = invs.has(o.code); return { invoice, collected: v.collected, outstanding: v.outstanding, due: dueInfo(o, v.collected, v.outstanding), code: o.code, customer: o.customer, total: o.total, status: o.status, rejectReason: o.rejectReason || '', customerExtra: o.customerExtra || {}, modifications: o.modifications || [] }; }) });
+      return send(res, 200, { invoiceMode: imode, orders: list.map(o => { const v = orderView(o, allPays); const invoice = invs.has(o.code); return { invoice, collected: v.collected, outstanding: v.outstanding, due: dueInfo(o, v.collected, v.outstanding), code: o.code, customer: o.customer, total: o.total, status: o.status, rejectReason: o.rejectReason || '', customerExtra: o.customerExtra || {}, modifications: o.modifications || [], canEdit: o.status === 'pending' }; }) });
+    }
+    if (c === 'edit' && m === 'POST') {
+      const me = await authed(req, url, 'uploader');
+      const o = (await db.all('orders')).find(x => lc(x.code) === lc(b));
+      if (!o) throw new HttpErr(404, 'Order not found');
+      if (o.createdById !== me.id && RANK[me.role] < RANK.manager) throw new HttpErr(403, 'You can only edit orders you created');
+      if (o.status !== 'pending' && RANK[me.role] < RANK.manager) throw new HttpErr(403, 'This order is approved, so it is locked. Ask your manager to adjust it.');
+      if (o.status === 'closed') throw new HttpErr(409, 'This order is closed');
+      const body = await readBody(req), patch = {}, ch = [];
+      if (body.customer !== undefined) { const v = String(body.customer).trim().slice(0, 80); if (!v) throw new HttpErr(400, 'Enter the client name'); if (v !== o.customer) { patch.customer = v; ch.push(`client: ${o.customer} -> ${v}`); } }
+      if (body.total !== undefined) { const t = r2(body.total); if (!(t > 0)) throw new HttpErr(400, 'Enter a valid total'); if (t !== o.total) { patch.total = t; ch.push(`total: ${o.total} -> ${t}`); } }
+      if (body.note !== undefined && String(body.note).slice(0, 200) !== (o.note || '')) { patch.note = String(body.note).slice(0, 200); ch.push('note changed'); }
+      if (!ch.length) return send(res, 200, { ok: true, changed: false });
+      await db.update('orders', o.id, { ...patch, editLog: [...(o.editLog || []), { by: me.name, at: new Date().toISOString(), changes: ch.join('; ') }].slice(-20) });
+      await audit(me, 'order_edited', 'order', o.code, ch.join('; '));
+      if (o.status === 'pending') await notify('role:manager', `${me.name} corrected order ${o.code} (${ch.join('; ').slice(0, 120)}). It is still waiting for approval.`, o.code);
+      return send(res, 200, { ok: true, changed: true });
     }
     const resubmitting = c === 'resubmit' && m === 'POST';
     const me = await authed(req, url, (!b && m === 'POST') || resubmitting ? 'uploader' : 'manager');
@@ -902,7 +919,7 @@ async function route(req, res) {
       const me = await authed(req, url, 'uploader');
       const mineP = (await db.all('payments')).filter(p => p.createdBy === me.id).reverse();
       const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
-      return send(res, 200, { invoiceMode: imode, payments: mineP.map(p => ({ invoice: invs.has(p.orderCode), id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, date: p.date, created: p.created, seq: p.seq, status: p.status, deleted: !!p.deleted, deleteReq: p.deleteRequest ? { status: p.deleteRequest.status, note: p.deleteRequest.note || '' } : null, reason: p.reason || '', validationNote: RANK[me.role] >= RANK.manager ? payNote(p) : payNote(p).replace(NOTE_PROVIDE, 'Waiting for the bank statement check').replace(/^Unable to validate: .*$/, 'Could not be matched on the bank statement yet. A manager will review it.') })) });
+      return send(res, 200, { invoiceMode: imode, payments: mineP.map(p => ({ txnId: p.txnId || '', refNo: p.refNo || '', payer: p.payer || '', note: p.note || '', canEdit: !['verified', 'cash_confirmed', 'rejected'].includes(p.status) && !p.deleted && !(p.deleteRequest && p.deleteRequest.status === 'pending'), invoice: invs.has(p.orderCode), id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, date: p.date, created: p.created, seq: p.seq, status: p.status, deleted: !!p.deleted, deleteReq: p.deleteRequest ? { status: p.deleteRequest.status, note: p.deleteRequest.note || '' } : null, reason: p.reason || '', validationNote: RANK[me.role] >= RANK.manager ? payNote(p) : payNote(p).replace(NOTE_PROVIDE, 'Waiting for the bank statement check').replace(/^Unable to validate: .*$/, 'Could not be matched on the bank statement yet. A manager will review it.') })) });
     }
     if (!b && m === 'POST') {
       const me = await authed(req, url, 'uploader');
@@ -938,6 +955,38 @@ async function route(req, res) {
         }
       }
       return send(res, 200, { planNote, payment: { id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, seq: p.seq, flagged: p.status === 'flagged', needsOwner: p.approval === 'pending_owner' }, notice: [notice, planNote].filter(Boolean).join(' ') });
+    }
+    if (b && b !== 'mine' && c === 'edit' && m === 'POST') {
+      const me = await authed(req, url, 'uploader');
+      const body = await readBody(req);
+      const p = await db.get('payments', b);
+      if (!p) throw new HttpErr(404, 'Payment not found');
+      if (p.createdBy !== me.id && RANK[me.role] < RANK.manager) throw new HttpErr(403, 'You can only edit payments you added');
+      if (['verified', 'cash_confirmed'].includes(p.status)) throw new HttpErr(409, 'This payment is already validated, so it is locked. Ask to delete it and add it again.');
+      if (p.status === 'rejected') throw new HttpErr(409, 'This payment was removed');
+      if (p.deleteRequest && p.deleteRequest.status === 'pending') throw new HttpErr(409, 'A delete request is waiting for approval');
+      const patch = {}, ch = [];
+      const set = (k, v) => { if (String(p[k] || '') !== String(v)) { patch[k] = v; ch.push(`${k}: ${p[k] || '-'} -> ${v || '-'}`); } };
+      if (body.amount !== undefined) { const a = r2(body.amount); if (!(a > 0) || a > 1e9) throw new HttpErr(400, 'Enter the amount'); if (a !== p.amount) { patch.amount = a; ch.push(`amount: ${p.amount} -> ${a}`); } }
+      if (body.date !== undefined) { const d = normDate(body.date); if (!d) throw new HttpErr(400, 'Enter the payment date'); if (d === 'future') throw new HttpErr(400, 'That date is in the future'); set('date', d); }
+      if (body.txnId !== undefined) set('txnId', String(body.txnId).trim().slice(0, 40));
+      if (body.refNo !== undefined) set('refNo', String(body.refNo).trim().slice(0, 40));
+      if (body.payer !== undefined) set('payer', String(body.payer).trim().slice(0, 80));
+      if (body.note !== undefined) set('note', String(body.note).slice(0, 200));
+      if (p.mode !== 'cash') {
+        const t = patch.txnId !== undefined ? patch.txnId : p.txnId, r = patch.refNo !== undefined ? patch.refNo : p.refNo;
+        if (!t && !(r && p.mode !== 'cheque' && p.mode !== 'card')) throw new HttpErr(400, 'Add the transaction ID or reference number');
+        const ids = [t, r].filter(Boolean).map(lc);
+        const d = (await db.all('payments')).find(x => x.id !== p.id && x.status !== 'rejected' && [x.txnId, x.refNo].some(y => y && ids.includes(lc(y))));
+        if (d) throw new HttpErr(409, `This number is already recorded (order ${d.orderCode}).`, { duplicate: true });
+      }
+      if (!ch.length) return send(res, 200, { ok: true, changed: false });
+      const edits = [...(p.editLog || []), { by: me.name, at: new Date().toISOString(), changes: ch.join('; ') }].slice(-20);
+      const fresh = await db.update('payments', p.id, { ...patch, editLog: edits, userEdited: true, stmtUnableAt: '', stmtReason: '' });
+      await audit(me, 'payment_edited', 'payment', p.id, `${p.orderCode}. ${ch.join('; ')}`);
+      if (p.createdBy !== me.id) await notify('user:' + p.createdBy, `${p.orderCode}: ${me.name} corrected your ${inr(p.amount)} entry.`, p.orderCode);
+      else { await notify('role:manager', `${me.name} corrected a payment on ${p.orderCode} (${ch.join('; ').slice(0, 120)}).`, p.orderCode); }
+      return send(res, 200, { ok: true, changed: true });
     }
     if (b && b !== 'mine' && c === 'delete-request' && m === 'POST') {
       const me = await authed(req, url, 'uploader');

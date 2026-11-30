@@ -7,6 +7,18 @@ const DROP = { cur: null };
 function dropZone(id, text, small, accept) {
   return `<div class="drop${small ? ' sm' : ''}" id="${id}" tabindex="0" role="button" aria-label="${esc(text)}"><div class="di">⬇</div><div><b>${esc(text)}</b><div class="muted" style="font-size:13px">or paste it, or tap to choose</div></div><input type="file" accept="${accept || 'image/*'}" hidden></div>`;
 }
+function formBox({ title, fields, ok = 'Save changes' }) {
+  return new Promise(resolve => {
+    const { ov, close } = modal(`<h2>${esc(title)}</h2>${fields.map(f => `<div class="field"><label for="fb_${f.k}">${esc(f.label)}${f.req ? ' <span style="color:#d33">*</span>' : ''}</label><input id="fb_${f.k}" class="in" type="${f.type || 'text'}" ${f.inputmode ? `inputmode="${f.inputmode}"` : ''} value="${esc(f.value || '')}"></div>`).join('')}<div class="err" id="fberr" style="min-height:18px"></div><div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-x="no">Cancel</button><button class="btn p" data-x="yes">${esc(ok)}</button></div>`);
+    ov._resolve = resolve;
+    ov.addEventListener('click', e => {
+      const x = e.target.closest('[data-x]'); if (!x) return;
+      if (x.dataset.x === 'no') { close(); return resolve(null); }
+      const out = {}; for (const f of fields) { out[f.k] = ov.querySelector('#fb_' + f.k).value.trim(); if (f.req && !out[f.k]) { ov.querySelector('#fberr').textContent = f.label + ' is needed.'; return; } }
+      close(); resolve(out);
+    });
+  });
+}
 function shotThumbs(ids) { return (ids && ids.length) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${ids.map(x => `<a href="${imgUrl(x)}" target="_blank" rel="noopener"><img src="${imgUrl(x)}" alt="Screenshot" style="height:56px;border-radius:6px;border:1px solid var(--line)"></a>`).join('')}</div>` : ''; }
 function wireDrop(id, onFile, multi) {
   const z = document.getElementById(id); if (!z) return;
@@ -353,8 +365,8 @@ async function viewMine() {
   const [{ payments, invoiceMode: imode }, mo] = await Promise.all([api('GET', 'payments/mine'), mgr ? { orders: [] } : api('GET', 'orders/mine')]);
   const orders = mo.orders || [];
   const ob = o => o.status === 'pending' ? '<span class="badge warn">Waiting for approval</span>' : o.status === 'rejected' ? '<span class="badge bad">Sent back</span>' : '<span class="badge good">Approved</span>';
-  const orows = orders.map(o => `<div class="tr" style="min-width:420px"><div class="c1"><b>${esc(o.code)}</b><div class="muted" style="font-size:13px">${esc(o.customer)}</div>${o.invoice && imode === 'order' && o.status !== 'rejected' ? `<div style="font-size:13px">${invLinks(o.code)}</div>` : ''}${o.status === 'rejected' ? `<div class="err">${esc(o.rejectReason)}</div>` : ''}</div><div class="c r">${ob(o)}</div>${o.status === 'rejected' ? `<div class="c r"><a class="btn s p" href="#/fix/${encodeURIComponent(o.code)}">Fix and resend</a></div>` : ''}</div>`).join('');
-  const rows = payments.map(p => `<div class="tr" style="min-width:640px"><div class="c1"><b>${esc(p.orderCode)}</b><div class="muted" style="font-size:13px">${esc(fdate(p.date))}${p.seq ? ' · payment ' + p.seq : ''}</div></div><div class="c">${esc(MODE[p.mode] || p.mode)}</div><div class="c r"><b>${inr(p.amount)}</b></div><div class="c1" style="flex:1.4">${statusBadge(p)}<div class="muted" style="font-size:12px">${esc(p.validationNote || '')}</div>${p.invoice && imode !== 'order' && (p.status === 'verified' || p.status === 'cash_confirmed') && p.id ? `<div style="font-size:13px">${invLinks(p.orderCode, p.id)}</div>` : ''}${p.deleteReq && p.deleteReq.status === 'declined' ? `<div class="muted" style="font-size:12px">Delete request declined${p.deleteReq.note ? ': ' + esc(p.deleteReq.note) : ''}</div>` : ''}</div><div class="c r" style="flex:.8">${p.status === 'rejected' ? (p.deleted ? '<span class="badge">Deleted</span>' : '') : p.deleteReq && p.deleteReq.status === 'pending' ? '<span class="badge warn">Delete requested</span>' : `<button class="btn s d" data-act="reqDelete" data-id="${p.id}">Delete</button>`}</div></div>`).join('');
+  const orows = orders.map(o => `<div class="tr" style="min-width:420px"><div class="c1"><b>${esc(o.code)}</b><div class="muted" style="font-size:13px">${esc(o.customer)}</div>${o.invoice && imode === 'order' && o.status !== 'rejected' ? `<div style="font-size:13px">${invLinks(o.code)}</div>` : ''}${o.status === 'rejected' ? `<div class="err">${esc(o.rejectReason)}</div>` : ''}</div><div class="c r">${ob(o)}${o.canEdit ? `<div style="margin-top:6px"><button class="btn s" data-act="editOrder" data-id="${esc(o.code)}">Edit</button></div>` : ''}</div>${o.status === 'rejected' ? `<div class="c r"><a class="btn s p" href="#/fix/${encodeURIComponent(o.code)}">Fix and resend</a></div>` : ''}</div>`).join('');
+  const rows = payments.map(p => `<div class="tr" style="min-width:640px"><div class="c1"><b>${esc(p.orderCode)}</b><div class="muted" style="font-size:13px">${esc(fdate(p.date))}${p.seq ? ' · payment ' + p.seq : ''}</div></div><div class="c">${esc(MODE[p.mode] || p.mode)}</div><div class="c r"><b>${inr(p.amount)}</b></div><div class="c1" style="flex:1.4">${statusBadge(p)}<div class="muted" style="font-size:12px">${esc(p.validationNote || '')}</div>${p.invoice && imode !== 'order' && (p.status === 'verified' || p.status === 'cash_confirmed') && p.id ? `<div style="font-size:13px">${invLinks(p.orderCode, p.id)}</div>` : ''}${p.deleteReq && p.deleteReq.status === 'declined' ? `<div class="muted" style="font-size:12px">Delete request declined${p.deleteReq.note ? ': ' + esc(p.deleteReq.note) : ''}</div>` : ''}</div><div class="c r" style="flex:.8">${p.status === 'rejected' ? (p.deleted ? '<span class="badge">Deleted</span>' : '') : p.deleteReq && p.deleteReq.status === 'pending' ? '<span class="badge warn">Delete requested</span>' : `${p.canEdit ? `<button class="btn s" data-act="editPay" data-id="${p.id}">Edit</button> ` : ''}<button class="btn s d" data-act="reqDelete" data-id="${p.id}">Delete</button>`}</div></div>`).join('');
   return { active: '#/mine', html: `<div class="head"><div><h1>${mgr ? 'My entries' : 'My submissions'}</h1><div class="muted">${payments.length} payment${payments.length === 1 ? '' : 's'} added by you</div></div><a class="btn p" href="#/add">Add payment</a></div>
   ${orows ? `<div class="card" style="margin-bottom:16px"><h2 style="margin-bottom:6px">My orders</h2><div class="tbl">${orows}</div></div>` : ''}
   <div class="card">${rows ? `<div class="tbl">${rows}</div>` : '<p class="muted">Nothing yet.</p>'}</div>` };
@@ -600,6 +612,16 @@ Object.assign(ACT, {
   mode() { }, pickImg() { },
   anotherOrder() { S.newOrder = null; render(); },
   addAnother() { S.add = null; render(); },
+  async editPay(el) {
+    const { payments } = await api('GET', 'payments/mine'); const p = payments.find(x => x.id === el.dataset.id); if (!p) return;
+    const v = await formBox({ title: 'Edit payment ' + p.orderCode, fields: [{ k: 'amount', label: 'Amount', req: 1, value: String(p.amount), inputmode: 'decimal' }, { k: 'date', label: 'Date and time (YYYY-MM-DD or YYYY-MM-DDTHH:MM)', req: 1, value: p.date }, ...(p.mode === 'cash' ? [] : [{ k: 'txnId', label: 'Transaction ID', value: p.txnId }, { k: 'refNo', label: 'Reference number', value: p.refNo }]), { k: 'payer', label: 'Paid by', value: p.payer }, { k: 'note', label: 'Note', value: p.note }] });
+    if (!v) return; try { const r = await api('POST', `payments/${p.id}/edit`, v); toast(r.changed ? 'Saved' : 'Nothing changed'); render(); } catch (ex) { toast(ex.message, true); }
+  },
+  async editOrder(el) {
+    const { orders } = await api('GET', 'orders/mine'); const o = orders.find(x => x.code === el.dataset.id); if (!o) return;
+    const v = await formBox({ title: 'Edit order ' + o.code, fields: [{ k: 'customer', label: 'Client name', req: 1, value: o.customer }, { k: 'total', label: 'Order total', req: 1, value: String(o.total), inputmode: 'decimal' }] });
+    if (!v) return; try { const r = await api('POST', `orders/${encodeURIComponent(o.code)}/edit`, v); toast(r.changed ? 'Saved' : 'Nothing changed'); render(); } catch (ex) { toast(ex.message, true); }
+  },
   async reqDelete(el) { const reason = await ask({ title: 'Delete this payment', label: 'Why should it be deleted?', ok: 'Send for approval', danger: true }); if (!reason) return; try { await api('POST', `payments/${el.dataset.id}/delete-request`, { reason }); toast('Sent to a manager or the owner to approve'); render(); } catch (ex) { toast(ex.message, true); } },
   async delApprove(el) { try { await api('POST', `payments/${el.dataset.id}/delete-approve`, {}); toast('Payment deleted'); render(); } catch (ex) { toast(ex.message, true); } },
   async delDecline(el) { const reason = await ask({ title: 'Keep this payment', label: 'Note for the team member (optional)', ok: 'Keep it', required: false }); if (reason === null || reason === undefined) return; try { await api('POST', `payments/${el.dataset.id}/delete-decline`, { reason }); toast('Kept'); render(); } catch (ex) { toast(ex.message, true); } },

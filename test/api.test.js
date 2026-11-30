@@ -263,6 +263,18 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     const sm = await call('GET', 'summary?period=all', null, mg); const dz = sm.j.dues || [];
     ok('dashboard lists overdue and tomorrow dues, not far ones', dz.some(x => x.code === 'due-a' && x.bucket === 'overdue') && dz.some(x => x.code === 'due-b' && x.bucket === 'tomorrow') && !dz.some(x => x.code === 'due-c'), JSON.stringify(dz)); }
   { // fix my business and feedback
+  { // edit own payment and own pending order
+    const im = (await call('POST', 'images', { dataUrl: PNG }, up)).j.id;
+    const eo = await call('POST', 'orders', { phone: P(), code: 'EDIT-1', customer: 'Edit Client', total: 5000, firstPayment: { mode: 'upi', amount: '1000', date: '2026-11-25T10:00', txnId: 'EDITTXN1', imageId: im }, nextDue: '2030-01-01' }, up); ok('edit test order created', eo.s === 200, JSON.stringify(eo.j));
+    let er = await call('POST', 'orders/EDIT-1/edit', { customer: 'Edit Client Two', total: '5500' }, up); ok('uploader edits own pending order', er.s === 200 && er.j.changed === true, JSON.stringify(er.j));
+    er = await call('POST', 'orders/EDIT-1/edit', { total: '0' }, up); ok('bad total on order edit refused', er.s === 400);
+    const mp = (await call('GET', 'payments/mine', null, up)).j.payments.find(x => x.orderCode === 'EDIT-1'); ok('own payment is editable', mp && mp.canEdit === true);
+    er = await call('POST', `payments/${mp.id}/edit`, { amount: '1200', txnId: 'EDITTXN2' }, up); ok('uploader edits own payment', er.s === 200 && er.j.changed === true, JSON.stringify(er.j));
+    const mp2 = (await call('GET', 'payments/mine', null, up)).j.payments.find(x => x.id === mp.id); ok('edit saved', mp2.amount === 1200 && mp2.txnId === 'EDITTXN2');
+    er = await call('POST', `payments/${mp.id}/edit`, { txnId: base1.txnId }, up); ok('edit cannot copy another payment number', er.s === 409);
+    er = await call('POST', `payments/${mp.id}/edit`, { amount: '-5' }, up); ok('edit with bad amount refused', er.s === 400);
+    er = await call('POST', `payments/${mp.id}/edit`, { amount: '1300' }, mg); ok('manager can edit too', er.s === 200);
+  }
     let f0 = await call('POST', 'ideas', { type: 'problem', text: 'We chase payments on WhatsApp' }, up); ok('uploader cannot send a business problem', f0.s === 403);
     f0 = await call('POST', 'ideas', { type: 'feedback', label: 'idea', text: 'Add reminders by email' }, up); ok('anyone can send feedback', f0.s === 200, JSON.stringify(f0.j));
     f0 = await call('POST', 'ideas', { type: 'problem', text: 'Manual Excel entry for every payment', manualSteps: 'Typing into Excel' }, ow); ok('owner sends a business problem', f0.s === 200);
