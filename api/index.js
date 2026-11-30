@@ -1344,7 +1344,7 @@ async function route(req, res) {
     await db.update('settings', 'main', { lastBackupAt: new Date().toISOString() }).catch(() => {});
     if (!(await db.get('settings', 'main'))) await db.insert('settings', { id: 'main', lastBackupAt: new Date().toISOString() });
     await audit(me, 'backup_downloaded', 'data', 'all', Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', '));
-    return send(res, 200, { app: 'Controlzy', exportedAt: new Date().toISOString(), exportedBy: me.name, counts, tables });
+    return send(res, 200, { app: 'Proofline', exportedAt: new Date().toISOString(), exportedBy: me.name, counts, tables });
   }
 
   // ----- start fresh (owner): removes every order, payment, request, file and login. Settings stay. Needs a backup in the last 30 minutes.
