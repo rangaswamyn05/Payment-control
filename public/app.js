@@ -1,5 +1,5 @@
 'use strict';
-/* Controlz: single-page app. No build step, no dependencies. */
+/* Controlzy: single-page app. No build step, no dependencies. */
 const $app = document.getElementById('app');
 const S = { tok: localStorage.getItem('pc_tok') || '', user: null, health: null, add: null, badge: 0 };
 const RANK = { uploader: 1, manager: 2, owner: 3 };
@@ -100,7 +100,7 @@ function shell(active, inner) {
   if (mgr) items.push(['#/feedback', 'Feedback / Escalate', 'Give feedback, or escalate an issue with a screenshot. AI reviews it first.']);
   items.push(['#/box', mgr ? 'Fix my business' : 'Feedback / Escalate', mgr ? 'Describe a business problem or upload your flow, and we come back with a solution.' : 'Give feedback, or escalate an issue with a screenshot.']);
   const nav = items.map(([h, t, hint]) => `<a href="${h}" class="${active === h ? 'on' : ''}${h === '#/box' ? ' hl' : h === '#/feedback' ? ' hl fb' : ''}"${hint ? ` data-tip="${hint}"` : ''}>${h === '#/box' || h === '#/feedback' ? '✨ ' : ''}${t}</a>`).join('');
-  return `<header class="top"><div class="brand"><div class="logo">${ICON.shield}</div><span>Controlz</span></div><nav class="nav" aria-label="Main">${nav}</nav><div class="me"><div style="text-align:right"><div style="font-weight:600">${esc(u.name)}</div><div class="muted" style="font-size:12px;text-transform:capitalize">${esc(u.role)} · <a href="#/login" data-act="logout" style="text-decoration:underline">Sign out</a></div></div><div class="av">${esc(u.name[0] || '?')}</div></div></header>${!mgr && active !== '#/box' ? '<a href="#/box" class="fbfab" aria-label="Send feedback or escalate an issue">💬 Feedback / Escalate</a>' : ''}${S.health && S.health.db === 'memory' ? '<div class="note warn" style="border-radius:0;text-align:center">Demo storage: data is not saved permanently until the database is connected.</div>' : ''}${setupBanner()}<main class="wrap">${inner}</main>`;
+  return `<header class="top"><div class="brand"><div class="logo">${ICON.shield}</div><span>Controlzy</span></div><nav class="nav" aria-label="Main">${nav}</nav><div class="me"><div style="text-align:right"><div style="font-weight:600">${esc(u.name)}</div><div class="muted" style="font-size:12px;text-transform:capitalize">${esc(u.role)} · <a href="#/login" data-act="logout" style="text-decoration:underline">Sign out</a></div></div><div class="av">${esc(u.name[0] || '?')}</div></div></header>${!mgr && active !== '#/box' ? '<a href="#/box" class="fbfab" aria-label="Send feedback or escalate an issue">💬 Feedback / Escalate</a>' : ''}${S.health && S.health.db === 'memory' ? '<div class="note warn" style="border-radius:0;text-align:center">Demo storage: data is not saved permanently until the database is connected.</div>' : ''}${setupBanner()}<main class="wrap">${inner}</main>`;
 }
 
 // ---------- views ----------
@@ -125,7 +125,7 @@ function viewLogin() {
   if (S.forgot) return viewForgot();
   const demo = S.health && S.health.demo;
   const first = S.health && S.health.needsSetup, su = !!S.signup && !first, setup = first || su;
-  return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Controlz</h1><p class="muted" style="margin:4px 0 20px">Know that every payment reached the business.</p>
+  return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Controlzy</h1><p class="muted" style="margin:4px 0 20px">Know that every payment reached the business.</p>
   ${setup ? rolesCard() : ''}<form class="card" id="lf" autocomplete="on">${setup ? '<h2 style="margin-bottom:12px">' + (su ? 'Create your business account' : 'Create the owner account') + '</h2>' + (su ? '<div class="field"><label for="bz">Business name</label><input id="bz" class="in" autocomplete="organization"></div>' : '') + '<div class="field"><label for="nm">Your name</label><input id="nm" class="in" autocomplete="name"></div>' : ''}
   <div class="field"><label for="un">Username</label><input id="un" class="in" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
   <div class="field"><label for="pw">Password${setup ? ' <span class="opt">(at least 8 characters)</span>' : ''}</label><input id="pw" type="password" class="in" autocomplete="${setup ? 'new-password' : 'current-password'}"></div>
@@ -485,7 +485,7 @@ async function render() {
   $app.innerHTML = shell(v.active, v.html);
   if (S.lastHash !== location.hash) { window.scrollTo(0, 0); S.lastHash = location.hash; }
   if (v.after) v.after();
-  document.title = 'Controlz';
+  document.title = 'Controlzy';
   setupPrompt();
 }
 // First sign-in for the owner: a short "Set up your business" checklist, shown until the basics are filled in
