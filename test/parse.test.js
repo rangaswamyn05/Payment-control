@@ -17,6 +17,12 @@ r = parseUpi(s3);
 eq('S3 amount', r.amount, 2000); eq('S3 date', [r.date, r.time], ['2026-11-24', '22:03']); eq('S3 txn', r.txnId, '111279719729'); eq('S3 payer', r.payer, 'INFANT ALEXIOUS CLEMENT P'); eq('S3 payee', r.payee, 'RACHANA SHIVANNA GOWDA PATIL');
 r = parseUpi(s4);
 eq('S4 amount', r.amount, 5000); eq('S4 date', [r.date, r.time], ['2026-11-25', '11:18']); eq('S4 payee', r.payee, 'RACHANA SHIVANNA GOWDA PATIL');
+
+// Real screenshots from a pilot business (30 Nov): the rupee sign read as "2" with the green tick read as "&"; and a UPI screen with no rupee sign.
+r = parseUpi('BANGALORE PHOTOGRAPHERS LLP\n\n250,000 &\n\nfor Anwiti\nTransaction Summary\nPaid To : BANGALORE PHOTOGRAPHERS LLP\nPaid By : ANWITI DAS\nBank Transfer | IMPS\nHDFC Transaction ID\nHDFC05EAEB9B5D3F\nReference Number\n630559945473\nRequest Accepted | Nov 01, 2026');
+eq('IMPS badge amount is offered', [r.amount, r.altAmount, r.amountUnsure], [250000, 50000, true]);
+r = parseUpi('1,400\n\nPaid to\n\nBANGALORE PHOTOGRAPHERS\nLLP\n\nKotak Bank + bpgllp@kotak\n16 November 2026, 7:03pm\n\nPOWERED BY');
+eq('UPI no rupee sign', [r.amount, r.date, r.time], [1400, '2026-11-16', '19:03']);
 // Robustness
 eq('empty text', parseUpi('').amount, null);
 eq('rupee sign missing, number alone on a line', parseUpi('Paid\n2,500\nTransaction ID\nT26112500123456').amount, 2500);

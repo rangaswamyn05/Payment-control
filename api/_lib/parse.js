@@ -70,7 +70,7 @@ function findAmounts(text) {
   { const pm = /\bPaid\s+([0-9][0-9,]*(?:\.\d{1,2})?)(?![0-9,.])(?![ \t]*(?:to|at|via|on)\b)/i.exec(text); if (pm && toNum(pm[1]) > 0) { out.push(toNum(pm[1])); return out; } }
   // OCR sometimes drops the rupee sign: use a line that is only a number
   for (const l of text.split(/\n/)) {
-    const mm = /^\s*\+?\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*$/.exec(l);
+    const mm = /^\s*\+?\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*[&@©®✓✔●○◎]*\s*$/.exec(l); // a trailing badge (a tick read as &) is allowed
     if (mm && mm[1].replace(/[,.]/g, '').length <= 9) { const n = toNum(mm[1]); if (n > 0) out.push(n); }
   }
   if (out.length) return out;
