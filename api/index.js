@@ -892,7 +892,7 @@ async function route(req, res) {
       const list = (await db.all('orders')).filter(o => o.createdById === me.id).reverse();
       const allPays = await db.all('payments');
       const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
-      const mk = todayIST().slice(0, 7), mineMonth = { key: mk, orders: list.filter(o => o.status !== 'rejected' && String(o.created || '').startsWith(mk)).length, payments: allPays.filter(p => p.createdBy === me.id && p.status !== 'rejected' && String(p.date || '').startsWith(mk)).length, value: r2(allPays.filter(p => p.createdBy === me.id && p.status !== 'rejected' && String(p.date || '').startsWith(mk)).reduce((a, p) => a + p.amount, 0)) };
+      const mk = todayIST().slice(0, 7), mineMonth = { key: mk, ordersValue: r2(list.filter(o => o.status !== 'rejected' && String(o.created || '').startsWith(mk)).reduce((a, o) => a + (o.total || 0), 0)), orders: list.filter(o => o.status !== 'rejected' && String(o.created || '').startsWith(mk)).length, payments: allPays.filter(p => p.createdBy === me.id && p.status !== 'rejected' && String(p.date || '').startsWith(mk)).length, value: r2(allPays.filter(p => p.createdBy === me.id && p.status !== 'rejected' && String(p.date || '').startsWith(mk)).reduce((a, p) => a + p.amount, 0)) };
       return send(res, 200, { invoiceMode: imode, month: mineMonth, orders: list.map(o => { const v = orderView(o, allPays); const invoice = invs.has(o.code); return { invoice, collected: v.collected, outstanding: v.outstanding, due: dueInfo(o, v.collected, v.outstanding), code: o.code, customer: o.customer, total: o.total, status: o.status, rejectReason: o.rejectReason || '', customerExtra: o.customerExtra || {}, modifications: o.modifications || [], canEdit: o.status === 'pending' }; }) });
     }
     if (c === 'edit' && m === 'POST') {
@@ -1425,6 +1425,7 @@ async function route(req, res) {
       awaiting: r2(live.filter(p => UNVERIFIED.includes(p.status) && p.mode !== 'cash').reduce((s, p) => s + p.amount, 0)),
       newOrders: orders.filter(o => o.status !== 'rejected' && (month === 'all' || String(o.created || '').startsWith(month))).length,
       newPayments: inMonth.length,
+      newOrdersValue: r2(orders.filter(o => o.status !== 'rejected' && (month === 'all' || String(o.created || '').startsWith(month))).reduce((a, o) => a + (o.total || 0), 0)),
       newPaymentsValue: r2(inMonth.reduce((a, p) => a + p.amount, 0)),
       byPerson: (() => { const per = {}, get = (id, nm) => per[id || nm || '?'] || (per[id || nm || '?'] = { name: nm || 'Unknown', orders: 0, payments: 0, value: 0 }); for (const o of orders) if (o.status !== 'rejected' && (month === 'all' || String(o.created || '').startsWith(month))) get(o.createdById, o.createdBy).orders++; for (const p of inMonth) { const x = get(p.createdBy, p.createdByName); x.payments++; x.value = r2(x.value + p.amount); } return Object.values(per).sort((a, b) => b.value - a.value || b.orders - a.orders); })(),
       received: r2(cnt.reduce((s, p) => s + p.amount, 0)),
