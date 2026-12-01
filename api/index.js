@@ -110,8 +110,19 @@ async function demoDecember() {
     }
   }
 }
+// Sample next-payment dates that always sit in the coming week (tomorrow, in 2, 4 and 6 days), refreshed whenever they have passed.
+const DEMO_DUE = { 'DEMO-E': 1, 'DEMO-C': 2, 'DEMO-G': 4, 'DEMO-A': 6 };
+async function demoDue() {
+  const today = todayIST();
+  for (const o of await db.all('orders')) {
+    const n = DEMO_DUE[o.code];
+    if (n == null || (Array.isArray(o.schedule) && o.schedule.length)) continue;
+    if (o.nextDue && o.nextDue >= today) continue;
+    await db.update('orders', o.id, { nextDue: new Date(Date.parse(today + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10) });
+  }
+}
 async function ensureDemoOrg() {
-  if ((await db.allGlobal('users')).some(u => u.username === 'demo.owner')) { db.setOrg(DEMO_ORG); await demoDecember(); await demoInvoices(); return; }
+  if ((await db.allGlobal('users')).some(u => u.username === 'demo.owner')) { db.setOrg(DEMO_ORG); await demoDecember(); await demoDue(); await demoInvoices(); return; }
   db.setOrg(DEMO_ORG);
   const fs = require('fs'), path = require('path');
   await db.insert('settings', { id: 'main', businessName: 'Demo Photo Studio', noDemo: true, demoOrg: true, onboarded: true,
@@ -132,6 +143,7 @@ async function ensureDemoOrg() {
     }
   }
   await demoDecember();
+  await demoDue();
   await demoInvoices();
 }
 
@@ -145,7 +157,7 @@ async function authed(req, url, min) {
   if (RANK[u.role] < RANK[min]) throw new HttpErr(403, 'Your role cannot do this');
   db.setOrg(u.orgId);
   // A demo user who stays signed in (no new login) still gets the December sample data, once per server instance.
-  if (u.orgId === DEMO_ORG && !global.__demoDecDone) { global.__demoDecDone = true; try { await demoDecember(); await demoInvoices(); } catch (e) { global.__demoDecDone = false; } }
+  if (u.orgId === DEMO_ORG && !global.__demoDecDone) { global.__demoDecDone = true; try { await demoDecember(); await demoDue(); await demoInvoices(); } catch (e) { global.__demoDecDone = false; } }
   return u;
 }
 
