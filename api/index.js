@@ -79,15 +79,39 @@ async function demoInvoices() {
   if (b.noInvoice || b.invoiceAns !== 'yes' || b.invoiceMode !== 'payment') await saveSettings({ business: { ...b, noInvoice: false, invoiceAns: 'yes', invoiceMode: 'payment', contact: b.contact || 'demo@paymentcontrol.app' } });
   // The sample payments start already checked against the sample statement (10 matched, 1 not found, 1 over-paid)
   for (const p of await db.all('payments')) {
-    if (!p.demo || p.status !== 'client_reported' || p.stmtUnableAt) continue;
+    if (!p.demo || p.demoKeep || p.status !== 'client_reported' || p.stmtUnableAt) continue;
     if (p.txnId === DEMO_UNMATCHED) await db.update('payments', p.id, { stmtUnableAt: '2026-11-27T09:00:00.000Z', stmtReason: 'a credit of the same amount exists but its transaction or reference number does not match' });
     else await db.update('payments', p.id, { status: 'verified', reason: '', verifyMethod: 'statement', accountId: 'acc_demo', accountProof: 'Account ending 4321', verifiedBy: 'Bank statement', verifiedAt: '2026-11-27T09:00:00.000Z', verifyNote: 'Matched on amount, reference number, date with the sample bank statement.' });
   }
   const have = new Set((await db.all('invoices')).map(i => i.orderCode));
-  for (const o of DEMO_ORDERS) if (!have.has(o.code) && (await db.all('orders')).some(x => x.code === o.code)) await db.insert('invoices', { orderCode: o.code, no: 'INV-' + o.code, generatedBy: 'Demo' });
+  for (const o of DEMO_ORDERS.concat(DEMO_DEC)) if (!have.has(o.code) && (await db.all('orders')).some(x => x.code === o.code)) await db.insert('invoices', { orderCode: o.code, no: 'INV-' + o.code, generatedBy: 'Demo' });
+}
+// December sample data, added on top of November (nothing is removed). Made-up names and numbers only.
+const DEMO_DEC = [
+  { code: 'DEMO-E', customer: 'Demo client E (pre-wedding shoot)', total: 25000, phone: '9000000005', pays: [['2026-12-01T09:20', 10000, 'T2612010920115544332211', 'ok'], ['2026-12-01T11:05', 8000, '612345098701', 'ok']] },
+  { code: 'DEMO-F', customer: 'Demo client F (baby shoot)', total: 18000, phone: '9000000006', pays: [['2026-12-01T10:10', 18000, 'T2612011010227788990011', 'ok']] },
+  { code: 'DEMO-G', customer: 'Demo client G (brand shoot)', total: 30000, phone: '9000000007', pays: [['2026-12-01T09:45', 12000, '612345098702', 'ok'], ['2026-12-01T12:30', 6000, 'T2612011230334455667788', 'wait']] },
+  { code: 'DEMO-H', customer: 'Demo client H (engagement shoot)', total: 9000, phone: '9000000008', pays: [['2026-12-01T12:50', 3000, '612345098703', 'unable']] }
+];
+async function demoDecember() {
+  const up = (await db.all('users')).find(u => u.username === 'demo.uploader');
+  if (!up) return;
+  const have = new Set((await db.all('orders')).map(o => o.code));
+  for (const o of DEMO_DEC) {
+    if (have.has(o.code)) continue;
+    await db.insert('orders', { code: o.code, customer: o.customer, total: o.total, status: 'open', note: 'Sample order', phone: o.phone, createdBy: up.name, createdById: up.id, demo: true, created: o.pays[0][0].slice(0, 10) + 'T09:00:00.000Z' });
+    let seq = 0;
+    for (const [when, amount, txnId, kind] of o.pays) {
+      seq++;
+      const state = kind === 'ok' ? { status: 'verified', reason: '', verifyMethod: 'statement', accountId: 'acc_demo', accountProof: 'Account ending 4321', verifiedBy: 'Bank statement', verifiedAt: '2026-12-01T13:00:00.000Z', verifyNote: 'Matched on amount, reference number, date with the sample bank statement.' }
+        : kind === 'unable' ? { status: 'client_reported', reason: '', demoKeep: true, stmtUnableAt: '2026-12-01T13:00:00.000Z', stmtReason: 'a credit of the same amount exists but its transaction or reference number does not match' }
+        : { status: 'client_reported', reason: '', demoKeep: true };
+      await db.insert('payments', { orderCode: o.code, mode: 'upi', amount, date: when, txnId, seq, seqReason: '', payer: o.customer.split(' (')[0], payee: 'Demo Photo Studio', imageId: '', note: '', ...state, approval: '', createdBy: up.id, createdByName: up.name, ocr: 'high', attention: false, demo: true, created: when.slice(0, 10) + 'T' + when.slice(11) + ':00.000Z' });
+    }
+  }
 }
 async function ensureDemoOrg() {
-  if ((await db.allGlobal('users')).some(u => u.username === 'demo.owner')) { db.setOrg(DEMO_ORG); await demoInvoices(); return; }
+  if ((await db.allGlobal('users')).some(u => u.username === 'demo.owner')) { db.setOrg(DEMO_ORG); await demoDecember(); await demoInvoices(); return; }
   db.setOrg(DEMO_ORG);
   const fs = require('fs'), path = require('path');
   await db.insert('settings', { id: 'main', businessName: 'Demo Photo Studio', noDemo: true, demoOrg: true, onboarded: true,
@@ -107,6 +131,7 @@ async function ensureDemoOrg() {
       await db.insert('payments', { orderCode: o.code, mode: 'upi', amount, date: when, txnId, seq, seqReason: '', payer: o.customer.split(' (')[0], payee: 'Demo Photo Studio', imageId, note: '', ...(over ? { status: 'flagged', reason: 'overpayment' } : txnId === DEMO_UNMATCHED ? { status: 'client_reported', reason: '', stmtUnableAt: '2026-11-27T09:00:00.000Z', stmtReason: 'a credit of the same amount exists but its transaction or reference number does not match' } : { status: 'verified', reason: '', verifyMethod: 'statement', accountId: 'acc_demo', accountProof: 'Account ending 4321', verifiedBy: 'Bank statement', verifiedAt: '2026-11-27T09:00:00.000Z', verifyNote: 'Matched on amount, reference number, date with the sample bank statement.' }), approval: '', createdBy: up.id, createdByName: up.name, ocr: 'high', attention: over, demo: true, created: when.slice(0, 10) + 'T10:00:00.000Z' });
     }
   }
+  await demoDecember();
   await demoInvoices();
 }
 

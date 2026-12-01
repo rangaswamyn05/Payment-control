@@ -467,17 +467,18 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   { // demo business for reviewers
     const dl = await call('POST', 'login', { username: 'demo.owner', password: 'demo1234' }); ok('reviewers can sign in to the demo business', dl.s === 200 && dl.j.user.role === 'owner' && !dl.j.user.builder, JSON.stringify(dl.j));
     const dt = dl.j.token;
-    const dp = await call('GET', 'payments', null, dt); const plist = dp.j.payments || dp.j || [];
+    const dp = await call('GET', 'payments', null, dt); const plistAll = dp.j.payments || dp.j || []; const plist = plistAll.filter(x => String(x.date) < '2026-12');
     ok('the demo business has the 12 sample screenshot payments, none of them cash', plist.length === 12 && plist.every(x => x.mode === 'upi' && x.imageId), String(plist.length));
     const csv = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'demo', 'demo_statement.csv'), 'utf8').split(/\r?\n/);
     const hi = csv.findIndex(l => /^Date,/.test(l)); const rows = csv.slice(hi + 1).filter(Boolean).map(l => { const c = l.split(','); const [d, m2, y] = c[0].split('/'); return { date: y + '-' + m2 + '-' + d, desc: c[1], ref: c[2], amount: Number(c[4] || 0) }; }).filter(r => r.amount > 0);
     let st = await call('POST', 'statement', { rows, accountId: 'acc_demo', headText: csv.slice(0, hi + 1).join('\n') }, dt);
     ok('the sample payments are already validated (10) and the sample statement is accepted again', st.s === 200 && st.j.credits === 12 && plist.filter(x => x.status === 'verified' && x.verifyMethod === 'statement').length === 10, JSON.stringify(st.j).slice(0, 300));
-    { const il = await call('GET', 'invoices', null, dt); ok('demo: invoices are on and one invoice per validated payment appears', il.s === 200 && il.j.enabled === true && il.j.invoices.length === 10, JSON.stringify(il.j).slice(0, 200));
+    { const il = await call('GET', 'invoices', null, dt); ok('demo: invoices are on and one invoice per validated payment appears', il.s === 200 && il.j.enabled === true && il.j.invoices.length === 14, JSON.stringify(il.j).slice(0, 200));
       const one = il.j.invoices[0], pr = await fetch(base + '/api/invoices/' + one.code + '?format=pdf&pay=' + one.paymentId + '&t=' + dt); ok('demo: the invoice downloads as a PDF', pr.status === 200 && /pdf/.test(pr.headers.get('content-type'))); }
-    const dp2 = await call('GET', 'payments', null, dt); const l2 = dp2.j.payments || dp2.j || [];
+    const dp2 = await call('GET', 'payments', null, dt); const l2all = dp2.j.payments || dp2.j || []; const l2 = l2all.filter(x => String(x.date) < '2026-12');
+    { const dec = l2all.filter(x => String(x.date) >= '2026-12'); ok('December sample data sits on top of November: 6 payments, 4 verified, 1 awaiting, 1 unable to validate', dec.length === 6 && dec.filter(x => x.status === 'verified').length === 4 && dec.filter(x => x.status === 'client_reported' && !x.stmtUnableAt).length === 1 && dec.filter(x => x.stmtUnableAt).length === 1, JSON.stringify(dec.map(x => x.status))); }
     ok('one sample payment is left as unable to validate, one flagged as overpaid', l2.filter(x => x.status === 'client_reported' && x.stmtUnableAt).length === 1 && l2.filter(x => x.status === 'flagged').length === 1, JSON.stringify(l2.map(x => x.status)));
-    const main = await call('GET', 'orders', null, ow); ok('the demo orders never show in the real business', (main.j.orders || main.j || []).every(x => !/^DEMO-[A-D]$/.test(x.code)));
+    const main = await call('GET', 'orders', null, ow); ok('the demo orders never show in the real business', (main.j.orders || main.j || []).every(x => !/^DEMO-[A-H]$/.test(x.code)));
     { // test businesses are left out of the Builder numbers
       const sg = await call('POST', 'signup', { business: 'Test Traders', name: 'Tess', username: 'tess.owner', password: 'longpassword' });
       const b1 = await call('GET', 'builder', null, ow);
