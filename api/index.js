@@ -144,6 +144,8 @@ async function authed(req, url, min) {
   if (!u || u.active === false) throw new HttpErr(401, 'This account is not active');
   if (RANK[u.role] < RANK[min]) throw new HttpErr(403, 'Your role cannot do this');
   db.setOrg(u.orgId);
+  // A demo user who stays signed in (no new login) still gets the December sample data, once per server instance.
+  if (u.orgId === DEMO_ORG && !global.__demoDecDone) { global.__demoDecDone = true; try { await demoDecember(); await demoInvoices(); } catch (e) { global.__demoDecDone = false; } }
   return u;
 }
 
