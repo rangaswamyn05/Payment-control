@@ -29,6 +29,7 @@ h2{margin:0;font-size:16px;font-weight:600}
 .nav a:hover{color:var(--acc)}
 .nav a.hl{align-self:center;padding:7px 12px;min-height:0;border:0;border-radius:999px;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;font-weight:700;box-shadow:0 2px 10px rgba(124,58,237,.35)}
 .nav a.hl.fb{background:linear-gradient(135deg,#f97316,#dc2626);box-shadow:0 2px 10px rgba(220,38,38,.35)}
+.rt{display:flex;flex-direction:column;align-items:flex-end;gap:6px;padding:8px 0;margin-left:auto}.fxs{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex:0 0 auto}.fxs a{position:relative;white-space:nowrap;font-size:14px;padding:7px 12px;border-radius:999px;color:#fff;font-weight:700;background:linear-gradient(135deg,#7c3aed,#db2777);box-shadow:0 2px 10px rgba(124,58,237,.35)}.fxs a.fb{background:linear-gradient(135deg,#f97316,#dc2626);box-shadow:0 2px 10px rgba(220,38,38,.35)}.fxs a:hover,.fxs a.on{color:#fff;filter:brightness(1.1);outline:2px solid #fff;outline-offset:-4px}.fxs a[data-tip]::after{content:attr(data-tip);position:absolute;right:0;top:calc(100% + 6px);z-index:50;background:#1f2937;color:#fff;font-size:13px;font-weight:400;line-height:1.35;padding:8px 12px;border-radius:8px;width:max-content;max-width:240px;white-space:normal;opacity:0;visibility:hidden;pointer-events:none}.fxs a[data-tip]:hover::after{opacity:1;visibility:visible}
 .nav a.hl:hover,.nav a.hl.on{color:#fff;filter:brightness(1.1);outline:2px solid #fff;outline-offset:-4px}
 .fbfab{position:fixed;right:16px;bottom:16px;z-index:50;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;font-weight:600;padding:12px 18px;border-radius:999px;box-shadow:0 6px 18px rgba(124,58,237,.35);text-decoration:none}
 body:has(.fbfab) main,body:has(.fbfab) #app{padding-bottom:84px}
@@ -92,13 +93,13 @@ label .opt{color:var(--muted);font-weight:400}
 .drop.sm{min-height:70px;padding:12px}.drop:hover,.drop:focus-visible,.drop.hot{border-color:var(--acc);background:var(--acc2)}
 .drop .di{font-size:26px;color:var(--acc)}
 .tick{width:56px;height:56px;border-radius:28px;background:var(--goodbg);color:var(--good);margin:0 auto 12px;display:flex;align-items:center;justify-content:center;font-size:28px}
-@media(max-width:640px){.top{padding:0 14px}.wrap{padding:16px 14px}h1{font-size:24px}.kpi .v{font-size:26px}.nav{gap:0 16px;overflow-x:auto;flex-wrap:nowrap}}
+@media(max-width:640px){.rt{width:100%;align-items:stretch}.fxs{justify-content:flex-start}.top{padding:0 14px}.wrap{padding:16px 14px}h1{font-size:24px}.kpi .v{font-size:26px}.nav{gap:0 16px;overflow-x:auto;flex-wrap:nowrap}}
 .stepn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--ink,#111);color:#fff;font-size:14px;margin-right:8px;vertical-align:middle}
 </style>
 </head>
 <body>
 <div id="app" aria-live="polite"></div>
-<script src="xlsx.js?v=20261201u"></script><script src="app.js?v=20261201u"></script>
-<script src="flow.js?v=20261201u"></script>
+<script src="xlsx.js?v=20261201w"></script><script src="app.js?v=20261201w"></script>
+<script src="flow.js?v=20261201w"></script>
 </body>
 </html>
