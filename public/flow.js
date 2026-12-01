@@ -327,7 +327,7 @@ async function viewFix(code) {
 
 // ---------- Home (sales): what is collected, what is outstanding, who to chase ----------
 async function viewHome() {
-  const { orders } = await api('GET', 'orders/mine');
+  const { orders, month: mm } = await api('GET', 'orders/mine');
   const open = orders.filter(o => o.status === 'open');
   const waiting = orders.filter(o => o.status === 'pending').length, back = orders.filter(o => o.status === 'rejected').length;
   const r2 = n => Math.round(n * 100) / 100;
@@ -344,7 +344,7 @@ async function viewHome() {
   const noRows = nodue.map(o => row(o, `<div class="c r muted">No due date</div><div class="c r"><b>${inr(o.outstanding)}</b></div>`)).join('');
   return { active: '#/home', html: `<div class="head"><div><h1>Home</h1><div class="muted">Your orders: what is collected, what is outstanding and who to chase next.</div></div></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px"><a class="btn p" href="#/new-order" style="flex:1 1 200px;text-align:center">New order<div style="font-size:12px;font-weight:400;opacity:.9">New customer booking</div></a><a class="btn p" href="#/add" style="flex:1 1 200px;text-align:center">Add payment<div style="font-size:12px;font-weight:400;opacity:.9">Later instalment on an existing order</div></a></div>
-  <div class="row" style="margin-bottom:16px"><div class="card kpi"><div class="l">Collected</div><div class="v">${inr(coll)}</div><div class="muted">on your approved orders, including payments still waiting for validation</div></div><div class="card kpi"><div class="l">Outstanding</div><div class="v">${inr(out)}</div><div class="muted">across ${open.length} approved order${open.length === 1 ? '' : 's'}</div></div></div>
+  <div class="row" style="margin-bottom:16px"><div class="card kpi"><div class="l">This month</div><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;font-size:14px">${[['New orders', mm ? mm.orders : 0], ['Payments', mm ? mm.payments : 0], ['Total value', inr(mm ? mm.value : 0)], ['Average payment', inr(mm && mm.payments ? Math.round(mm.value / mm.payments) : 0)]].map(x => `<div style="display:flex;justify-content:space-between;gap:10px"><span class="muted">${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div></div><div class="card kpi"><div class="l">Collected</div><div class="v">${inr(coll)}</div><div class="muted">on your approved orders, including payments still waiting for validation</div></div><div class="card kpi"><div class="l">Outstanding</div><div class="v">${inr(out)}</div><div class="muted">across ${open.length} approved order${open.length === 1 ? '' : 's'}</div></div></div>
   ${waiting || back ? `<div class="note ${back ? 'warn' : ''}" style="margin-bottom:16px">${waiting ? waiting + ' order' + (waiting === 1 ? ' is' : 's are') + ' waiting for approval. ' : ''}${back ? back + ' sent back to you: <a href="#/mine">fix and resend</a>.' : ''}</div>` : ''}
   ${dueStrip}<div class="card" style="margin-bottom:16px"><h2 style="margin-bottom:6px">Collect next</h2><div class="muted" style="font-size:13px;margin-bottom:8px">Soonest due first. Overdue ones are marked.</div>${dueRows ? `<div class="tbl">${dueRows}</div>` : '<p class="muted">Nothing due yet. Add a payment plan or next due date when you create an order.</p>'}</div>
   ${noRows ? `<div class="card"><h2 style="margin-bottom:6px">No due date set</h2><div class="tbl">${noRows}</div></div>` : ''}`, };
@@ -637,7 +637,7 @@ Object.assign(ACT, {
     if (!v) return; try { const r = await api('POST', `payments/${p.id}/edit`, v); toast(r.changed ? 'Saved' : 'Nothing changed'); render(); } catch (ex) { toast(ex.message, true); }
   },
   async editOrder(el) {
-    const { orders } = await api('GET', 'orders/mine'); const o = orders.find(x => x.code === el.dataset.id); if (!o) return;
+    const { orders, month: mm } = await api('GET', 'orders/mine'); const o = orders.find(x => x.code === el.dataset.id); if (!o) return;
     const v = await formBox({ title: 'Edit order ' + o.code, fields: [{ k: 'customer', label: 'Client name', req: 1, value: o.customer }, { k: 'total', label: 'Order total', req: 1, value: String(o.total), inputmode: 'decimal' }] });
     if (!v) return; try { const r = await api('POST', `orders/${encodeURIComponent(o.code)}/edit`, v); toast(r.changed ? 'Saved' : 'Nothing changed'); render(); } catch (ex) { toast(ex.message, true); }
   },
