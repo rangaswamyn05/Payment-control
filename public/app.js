@@ -157,8 +157,12 @@ function viewLogin() {
 const periodName = m => m === 'all' ? 'all time' : /^\d{4}$/.test(m) ? m : monthName(m);
 const monthName = m => { const x = /^(\d{4})-(\d{2})$/.exec(m); return x ? ['January','February','March','April','May','June','July','August','September','October','November','December'][+x[2]-1] + ' ' + x[1] : m; };
 async function viewDashboard(month) {
+  const auto = !month;
   month = month || new Date().toISOString().slice(0, 7);
-  const s = await api('GET', 'summary?period=' + month + (S.acct && S.acct !== 'all' ? '&account=' + encodeURIComponent(S.acct) : ''));
+  const q = m => 'summary?period=' + m + (S.acct && S.acct !== 'all' ? '&account=' + encodeURIComponent(S.acct) : '');
+  let s = await api('GET', q(month));
+  // Nothing in the current month and nobody picked a month: show overall instead of an empty dashboard.
+  if (auto && !s.received && !(s.byStatus.verified + s.byStatus.awaiting + s.byStatus.flagged)) { const all = await api('GET', q('all')); if (all.received || all.byStatus.verified + all.byStatus.awaiting + all.byStatus.flagged) { s = all; month = 'all'; } }
   const kind = month === 'all' ? 'all' : /^\d{4}$/.test(month) ? 'year' : 'month';
   const yr = (month === 'all' ? new Date().toISOString().slice(0, 4) : month.slice(0, 4));
   const yrs = []; for (let y = +new Date().toISOString().slice(0, 4); y >= 2020; y--) yrs.push(y);
