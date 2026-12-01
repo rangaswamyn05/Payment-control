@@ -41,7 +41,7 @@ function orderBadge(o) {
 async function api(method, path, body) {
   const r = await fetch('/api/' + path, { method, headers: { 'Content-Type': 'application/json', ...(S.tok ? { Authorization: 'Bearer ' + S.tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
   let j = {}; try { j = await r.json(); } catch (e) { /* not json */ }
-  if (r.status === 401 && S.tok && path !== 'login') { logout(); throw new Error(j.error || 'Please sign in again'); }
+  if (r.status === 401 && S.tok && path !== 'login') { logout(); S.loginMsg = 'Your session ended, so nothing was lost or saved. Please sign in again and repeat the last step.'; render(); throw new Error(j.error || 'Please sign in again'); }
   if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.data = j; e.status = r.status; throw e; }
   return j;
 }
@@ -125,7 +125,7 @@ function viewLogin() {
   if (S.forgot) return viewForgot();
   const demo = S.health && S.health.demo;
   const first = S.health && S.health.needsSetup, su = !!S.signup && !first, setup = first || su;
-  return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Profitline</h1><p class="muted" style="margin:4px 0 20px">Avoid fraud. Ensure money stays inside the business.</p>
+  return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Profitline</h1><p class="muted" style="margin:4px 0 20px">Avoid fraud. Ensure money stays inside the business.</p>${S.loginMsg ? '<div class="note warn" role="alert" style="margin:0 0 14px">' + esc(S.loginMsg) + '</div>' : ''}
   ${setup ? rolesCard() : ''}<form class="card" id="lf" autocomplete="on">${setup ? '<h2 style="margin-bottom:12px">' + (su ? 'Create your business account' : 'Create the owner account') + '</h2>' + (su ? '<div class="field"><label for="bz">Business name</label><input id="bz" class="in" autocomplete="organization"></div>' : '') + '<div class="field"><label for="nm">Your name</label><input id="nm" class="in" autocomplete="name"></div>' : ''}
   <div class="field"><label for="un">Username</label><input id="un" class="in" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
   <div class="field"><label for="pw">Password${setup ? ' <span class="opt">(at least 8 characters)</span>' : ''}</label><input id="pw" type="password" class="in" autocomplete="${setup ? 'new-password' : 'current-password'}"></div>
