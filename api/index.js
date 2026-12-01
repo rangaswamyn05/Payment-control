@@ -386,6 +386,11 @@ async function addPayment(me, order, body, opts = {}) {
   const lim = Number(settings.limits.singlePayment) || 0;
   const notices = [];
   if (lim > 0 && amount > lim && me.role !== 'owner') { approval = 'pending_owner'; notices.push(`This payment is above ${inr(lim)}. The owner will approve it.`); }
+  // Pattern break: an entry far above the business's usual payments, or the same amount again on the same order the same day, goes to the manager and owner for review.
+  let unusual = '';
+  if (all.length >= 5) { const avg = all.reduce((t, p) => t + p.amount, 0) / all.length; if (amount >= 3 * avg) unusual = `Much larger than usual (${inr(amount)}; the usual payment is about ${inr(Math.round(avg))})`; }
+  if (!unusual && mineP.some(p => p.amount === amount && String(p.date || '').slice(0, 10) === String(date || '').slice(0, 10))) unusual = 'The same amount was already entered on this order the same day';
+  if (unusual && me.role !== 'owner') { approval = 'pending_owner'; notices.push('This entry looks unusual, so the manager and owner will review it.'); }
   const already = r2(mineP.reduce((s, p) => s + p.amount, 0));
   if (order.total && already + amount > order.total + 0.005) { status = 'flagged'; reason = 'overpayment'; notices.push('This is more than the order total. A manager will review it.'); }
   const th = Number(settings.limits.collectionThreshold) || 0;
@@ -397,9 +402,11 @@ async function addPayment(me, order, body, opts = {}) {
     readMs: Number(body.readMs) > 0 && Number(body.readMs) < 600000 ? Math.round(Number(body.readMs)) : 0,
     edited: Array.isArray(body.edited) ? body.edited.filter(x => ['amount', 'date', 'time', 'txnId', 'refNo', 'payer', 'payee'].includes(x)).slice(0, 7) : [],
     amtConfirm: body.amtConfirm === true,
+    unusual: me.role !== 'owner' ? unusual : '',
     attention: notices.length > 0 && !notices[0].startsWith('This payment is above') ? true : !!(lim > 0 && amount > lim),
   });
   await audit(me, 'payment_added', 'payment', p.id, `${order.code} #${seq} ${mode} ${amount} ${status}${seqReason ? '. Out of order: ' + seqReason : ''}`);
+  if (unusual && me.role !== 'owner') await notify('role:manager', `${me.name} entered an unusual payment of ${inr(amount)} on ${order.code}: ${unusual}. Please review it.`, order.code);
   if (approval === 'pending_owner') await notify('role:owner', `${me.name} entered ${inr(amount)} (${mode}) on ${order.code}. It needs your approval.`, order.code);
   if (status === 'flagged') await notify('role:manager', `${order.code}: ${inr(amount)} is more than the order total. Please review.`, order.code);
   if (th > 0 && already + amount > th) await notify('role:manager', `${order.code}: collections passed ${inr(th)} (${inr(already + amount)}). Entered by ${me.name}.`, order.code);
