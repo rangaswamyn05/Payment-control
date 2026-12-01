@@ -464,6 +464,20 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
       ok('reset: usernames are listed only with the right code', f1.s === 401 && f2.s === 200 && f2.j.owners.length > 0 && f2.j.owners.every(o => !o.username.startsWith('demo.')), JSON.stringify(f2.j)); }
     ok('reset: demo accounts cannot be reset', (await call('POST', 'reset-password', { username: 'demo.owner', code: 'test-reset-code-123', password: 'newpassword1' })).s === 401);
     delete process.env.RESET_CODE; }
+  { // standard pricing: below the lowest standard price, the order is held for review and is not auto-approved
+    const pu = await call('PUT', 'settings', { pricing: { has: 'yes', prices: [{ name: 'Basic', price: 50000 }, { name: 'Premium', price: 100000 }] } }, ow);
+    const im1 = (await call('POST', 'images', { dataUrl: PNG }, up)).j.id, im2 = (await call('POST', 'images', { dataUrl: PNG }, up)).j.id;
+    const lo = await call('POST', 'orders', { phone: P(), code: 'std-low', customer: 'x', total: 20000, firstPayment: { ...fp('S1', 5000), imageId: im1 }, noDue: true, skipDue: true }, up);
+    const ok1 = await call('POST', 'orders', { phone: P(), code: 'std-ok', customer: 'x', total: 60000, firstPayment: { ...fp('S2', 5000), imageId: im2 }, noDue: true, skipDue: true }, up);
+    const mo = await call('POST', 'orders', { phone: P(), code: 'std-mgr', customer: 'x', total: 20000, skipDue: true }, mg);
+    const oo = await call('POST', 'orders', { phone: P(), code: 'std-own', customer: 'x', total: 20000, skipDue: true }, ow);
+    const lst = (await call('GET', 'orders', null, mg)).j.orders || []; const g = c => lst.find(x => x.code === c) || {};
+    ok('standard pricing: an order below the lowest standard price is held for review with a reason', pu.s === 200 && lo.s === 200 && g('std-low').status === 'pending' && /standard value/.test(g('std-low').reviewReason || '') && g('std-ok').status === 'pending' && !g('std-ok').reviewReason && g('std-mgr').status === 'pending' && g('std-own').status === 'open', JSON.stringify([pu.s, lo.s, ok1.s, mo.s, oo.s, ['std-low', 'std-ok', 'std-mgr', 'std-own'].map(c => [g(c).status, g(c).reviewReason])]));
+    await call('PUT', 'settings', { pricing: { has: 'no', reviewEvery: true } }, ow);
+    const ev = await call('POST', 'orders', { phone: P(), code: 'rev-mgr', customer: 'x', total: 70000, skipDue: true }, mg); const l2 = (await call('GET', 'orders', null, mg)).j.orders || [];
+    ok('no standard pricing and review-every-order on: a manager order goes to the review bucket', ev.s === 200 && (l2.find(x => x.code === 'rev-mgr') || {}).status === 'pending', JSON.stringify(ev.j).slice(0, 200));
+    await call('PUT', 'settings', { pricing: { has: '', prices: [] } }, ow);
+  }
   { // demo business for reviewers
     const dl = await call('POST', 'login', { username: 'demo.owner', password: 'demo1234' }); ok('reviewers can sign in to the demo business', dl.s === 200 && dl.j.user.role === 'owner' && !dl.j.user.builder, JSON.stringify(dl.j));
     const dt = dl.j.token;

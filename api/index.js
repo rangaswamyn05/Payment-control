@@ -275,7 +275,7 @@ function orderView(o, allPays) {
   else if (claimed > 0) validation = s.manual > 0 ? 'manual' : 'validated';
   return {
     id: o.id, code: o.code, customer: o.customer, total: o.total, status: o.status, note: o.note || '', created: o.created, demo: !!o.demo,
-    customerExtra: o.customerExtra || {}, item: o.item || '', units: o.units || 0, phone: o.phone || '', createdBy: o.createdBy || '', rejectReason: o.rejectReason || '', modifications: o.modifications || [],
+    customerExtra: o.customerExtra || {}, item: o.item || '', units: o.units || 0, phone: o.phone || '', reviewReason: o.reviewReason || '', createdBy: o.createdBy || '', rejectReason: o.rejectReason || '', modifications: o.modifications || [],
     verified: s.verified, awaiting: s.unverified, flagged: s.flagged,
     collected: claimed, validated: s.validated, manual: s.manual, notValidated: s.unverified, validation,
     validationNote: validation === 'unable' ? NOTE_UNABLE : validation === 'pending' ? NOTE_PROVIDE : validation === 'owner' ? 'Cash waiting for owner approval' : validation === 'manual' ? NOTE_MANUAL : '',
@@ -319,6 +319,7 @@ async function getSettings() {
     storage: STORAGE.includes(s.storage) ? s.storage : 'app',
     orderIdMode: s.orderIdMode === 'auto' ? 'auto' : 'own',
     uploaderView: s.uploaderView === 'team' ? 'team' : 'own',
+    pricing: { has: s.pricing && (s.pricing.has === 'yes' || s.pricing.has === 'no') ? s.pricing.has : '', prices: ((s.pricing && Array.isArray(s.pricing.prices)) ? s.pricing.prices : []).filter(x => x && Number(x.price) > 0).slice(0, 12).map(x => ({ name: String(x.name || '').slice(0, 40), price: r2(x.price) })), reviewEvery: !!(s.pricing && s.pricing.reviewEvery) },
     business: { name: '', taxId: '', taxNA: false, noInvoice: false, invoiceAns: '', invoiceMode: '', address: '', contact: '', gstRate: '', gstMode: '', gstPct: '', kind: '', industry: '', hsn: '', pan: '', payTerms: '', taxType: '', ...(s.business || {}) },
     customerFields: Array.isArray(s.customerFields) ? s.customerFields.filter(f => f && f.label && !/use\s*sample|sample\s*below/i.test(f.label)) : [],
     limits: { singlePayment: 0, collectionThreshold: 0, ...(s.limits || {}) },
@@ -411,7 +412,7 @@ async function ensureInvoices(me) {
   try {
     const settings = await getSettings(); if (settings.business && settings.business.noInvoice) return;
     let [orders, invs, pays] = await Promise.all([db.all('orders'), db.all('invoices'), db.all('payments')]);
-    for (const o of orders) if (o.status === 'pending' && pays.some(p => p.orderCode === o.code && VERIFIED.includes(p.status) && p.status !== 'rejected')) await approveOnValidation(me, o.code);
+    for (const o of orders) if (o.status === 'pending' && !o.reviewReason && pays.some(p => p.orderCode === o.code && VERIFIED.includes(p.status) && p.status !== 'rejected')) await approveOnValidation(me, o.code);
     orders = await db.all('orders'); invs = await db.all('invoices');
     const have = new Set(invs.map(i => i.orderCode));
     const nf = (settings.invoiceStyle || {}).numFormat;
@@ -441,7 +442,7 @@ async function afterApprove(me, o, settings) {
 async function approveOnValidation(me, code) {
   try {
     const o = (await db.all('orders')).find(x => x.code === code);
-    if (!o || o.status !== 'pending') return;
+    if (!o || o.status !== 'pending' || o.reviewReason) return;
     const settings = await getSettings(), at = new Date().toISOString();
     const n = await db.update('orders', o.id, { status: 'open', approvedBy: 'Bank statement', approvedAt: at });
     await audit(me, 'order_auto_approved', 'order', o.code, 'Payment validated on the bank statement');
@@ -748,7 +749,7 @@ async function route(req, res) {
       const me = await authed(req, url, 'uploader');
       const s = await getSettings();
       const api = s.connectors.api;
-      const base = { uploaderView: s.uploaderView === 'team' ? 'team' : 'own', businessName: s.businessName, onboarded: s.onboarded, orderIdMode: s.orderIdMode, customerFields: s.customerFields, business: { name: s.business.name, taxNA: s.business.taxNA } };
+      const base = { pricing: s.pricing, uploaderView: s.uploaderView === 'team' ? 'team' : 'own', businessName: s.businessName, onboarded: s.onboarded, orderIdMode: s.orderIdMode, customerFields: s.customerFields, business: { name: s.business.name, taxNA: s.business.taxNA } };
       if (RANK[me.role] < RANK.manager) return send(res, 200, { settings: base });
       return send(res, 200, { settings: { ...base, managerEmails: s.managerEmails, storage: s.storage, business: s.business, limits: s.limits, accounts: s.accounts, sheet: me.role === 'owner' ? { id: s.sheet.id, cols: s.sheet.cols } : {}, sheetCatalog: me.role === 'owner' ? catalog() : null, sheetEmail: me.role === 'owner' ? (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '') : '', sheetReady: !!sheetsConfig('x'), lastExportAt: s.lastExportAt, connectors: { api: { enabled: !!api.enabled, url: me.role === 'owner' ? api.url || '' : '', keySet: !!api.key, fields: api.fields }, apiCatalog: me.role === 'owner' ? API_FIELDS.map(f => ({ k: f[0], label: f[1] })) : [], extra: me.role === 'owner' ? s.connectors.extra.map(x => ({ id: x.id, name: x.name, url: x.url, keySet: !!x.key, fields: pickCols(x.fields, API_FIELDS, API_DEFAULT) })) : [] } } });
     }
@@ -770,6 +771,7 @@ async function route(req, res) {
         managerEmails: (Array.isArray(body.managerEmails) ? body.managerEmails : cur.managerEmails).map(x => String(x).trim()).filter(x => /^\S+@\S+\.\S+$/.test(x)).slice(0, 5),
         connectors: { extra: (Array.isArray(body.extraSystems) ? body.extraSystems : cur.connectors.extra).slice(0, 5).map(x => { const old = cur.connectors.extra.find(o => o.id === x.id) || {}; const u = String(x.url || '').trim(); if (u) { const bad = validateUrl(u); if (bad) throw new HttpErr(400, bad + ' (' + String(x.name || u).slice(0, 30) + ')'); } return { fields: pickCols(x.fields !== undefined ? x.fields : old.fields, API_FIELDS, API_DEFAULT), id: String(x.id || '').replace(/[^\w]/g, '').slice(0, 20) || 'sys_' + Math.random().toString(36).slice(2, 8), name: String(x.name || '').trim().slice(0, 40), url: u, key: x.key ? String(x.key) : old.key || '' }; }).filter(x => x.url), api: { fields: pickCols(inApi.fields !== undefined ? inApi.fields : curApi.fields, API_FIELDS, API_DEFAULT), enabled: !!inApi.enabled, url: inApi.url !== undefined ? String(inApi.url).trim() : curApi.url || '', key: inApi.key ? String(inApi.key) : curApi.key || '' } },
         storage: STORAGE.includes(body.storage) ? body.storage : cur.storage,
+        pricing: (() => { const pi = body.pricing; if (!pi) return cur.pricing; const has = pi.has === 'yes' || pi.has === 'no' ? pi.has : ''; return { has, prices: has === 'yes' ? (Array.isArray(pi.prices) ? pi.prices : []).filter(x => x && Number(x.price) > 0).slice(0, 12).map(x => ({ name: String(x.name || '').trim().slice(0, 40), price: r2(x.price) })) : [], reviewEvery: has === 'no' && pi.reviewEvery === true }; })(),
         uploaderView: body.uploaderView === 'team' || body.uploaderView === 'own' ? body.uploaderView : (cur.uploaderView || 'own'),
         orderIdMode: body.orderIdMode === 'auto' || body.orderIdMode === 'own' ? body.orderIdMode : cur.orderIdMode,
         business: biz, customerFields: cf,
@@ -983,15 +985,18 @@ async function route(req, res) {
       const customerExtra = readExtra(body.customerExtra, {});
       const isMgr = RANK[me.role] >= RANK.manager;
       if (!body.firstPayment && !isMgr) throw new HttpErr(400, 'Add the first advance payment screenshot with the order');
+      const pr = settings.pricing || {}, stdMin = pr.has === 'yes' && (pr.prices || []).length ? Math.min(...pr.prices.map(x => x.price)) : 0;
+      const reviewReason = stdMin && total < stdMin ? `Below your standard value of ${inr(stdMin)}` : (pr.has === 'no' && pr.reviewEvery ? 'Every new order is reviewed' : '');
+      const needsReview = !!reviewReason && me.role !== 'owner';
       const due = parseDue(body, total);
       const firstAmt = body.firstPayment ? r2(body.firstPayment.amount) : 0;
       if (!due.schedule && !due.nextDue && body.skipDue !== true && r2(total - firstAmt) > 0.005) throw new HttpErr(400, 'Add the payment plan (a screenshot with the dates and amounts) or the next payment due date', { needDue: true });
       let first = null;
       if (body.firstPayment) first = await addPayment(me, { code, status: 'pending' }, { ...body.firstPayment, seq: 1 }, { first: true });
-      const o = await db.insert('orders', { code, customer: String(body.customer).trim().slice(0, 80), total, status: isMgr ? 'open' : 'pending', note: String(body.note || '').slice(0, 200), item: String(body.item || '').trim().slice(0, 80), units: unitsOf(body.units), createdBy: me.name, createdById: me.id, customerExtra, phone: String(body.phone).trim().slice(0, 20), ...due, planImageId: body.planImageId && (await db.get('images', String(body.planImageId))) ? String(body.planImageId) : '' });
+      const o = await db.insert('orders', { code, customer: String(body.customer).trim().slice(0, 80), total, status: isMgr && !needsReview ? 'open' : 'pending', reviewReason: needsReview ? reviewReason : '', note: String(body.note || '').slice(0, 200), item: String(body.item || '').trim().slice(0, 80), units: unitsOf(body.units), createdBy: me.name, createdById: me.id, customerExtra, phone: String(body.phone).trim().slice(0, 20), ...due, planImageId: body.planImageId && (await db.get('images', String(body.planImageId))) ? String(body.planImageId) : '' });
       await audit(me, 'order_created', 'order', o.code, `${o.customer}, total ${o.total}${o.status === 'pending' ? ', waiting for approval' : ''}`);
       if (o.status === 'open') await afterApprove(me, o, settings);
-      else await notify('role:manager', `New order ${o.code} (${o.customer}, ${inr(o.total)}) is waiting for approval.`, o.code);
+      else { await notify('role:manager', `New order ${o.code} (${o.customer}, ${inr(o.total)}) is waiting for approval${o.reviewReason ? ': ' + o.reviewReason : ''}.`, o.code); if (o.reviewReason) await notify('role:owner', `New order ${o.code} (${inr(o.total)}) needs review: ${o.reviewReason}.`, o.code); }
       return send(res, 200, { order: isMgr ? orderView(o, first ? [first.p] : []) : { code: o.code, customer: o.customer, status: 'pending' }, notice: first && first.notice });
     }
     const o = orders.find(x => lc(x.code) === lc(b));
