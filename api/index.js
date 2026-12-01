@@ -1487,6 +1487,17 @@ async function route(req, res) {
     if (!(await isBuilder(me))) throw new HttpErr(403, 'Only the builder can see this');
     const [users0, orders0, pays0, reqs0, sets0] = await Promise.all(['users', 'orders', 'payments', 'requests', 'settings'].map(t => db.allGlobal(t)));
     const orgOf = r => r.orgId || 'main';
+    { // record what was done about each note (api/_lib/fixes.js), once
+      const FIXES = require('./_lib/fixes'), keep = db.curOrg();
+      for (const r of reqs0) {
+        if (r.kind !== 'idea' || r.fixNote) continue;
+        const f = FIXES.find(x => x.match.test(r.text || ''));
+        if (!f) continue;
+        const patch = { status: 'resolved', fixNote: f.note, fixCommits: f.commits, fixedAt: new Date(f.at).toISOString() };
+        try { db.setOrg(orgOf(r)); await db.update('requests', r.id, patch); Object.assign(r, patch); } catch (e) { /* leave it; try again next time */ }
+      }
+      db.setOrg(keep);
+    }
     const isTestName = st => /\btest\b/i.test(((st.business && st.business.name) || st.businessName || ''));
     const hiddenSets = sets0.filter(st => !st.demoOrg && st.id !== 'main' && (st.excludedFromBuilder === true || (st.excludedFromBuilder !== false && isTestName(st))));
     const hiddenList = hiddenSets.map(st => ({ org: String(st.id).replace(/^main_/, ''), name: (st.business && st.business.name) || st.businessName || '(no name)' }));
@@ -1528,7 +1539,7 @@ async function route(req, res) {
       fieldEdits: ['amount', 'date', 'txnId', 'refNo', 'payer', 'payee'].map(f => ({ field: f, n: real.filter(p => (p.edited || []).includes(f)).length })),
       statementChecked: judged.length, statementMatched: judged.filter(p => p.verifyMethod === 'statement').length, statementMatchPct: pct(judged.filter(p => p.verifyMethod === 'statement').length, judged.length),
     };
-    const fb = reqs.filter(r => r.kind === 'idea').reverse().map(r => ({ id: r.id, business: nameOf[orgOf(r)] || '(no name)', by: r.by, role: r.byRole || '', type: r.type, label: r.label || '', rating: r.rating || '', flowImageId: r.flowImageId || '', text: r.text, manualSteps: r.manualSteps || '', imageIds: r.imageIds || [], reply: r.reply || '', aiSummary: r.aiSummary || '', aiAt: r.aiAt || '', created: r.created, status: r.status }));
+    const fb = reqs.filter(r => r.kind === 'idea').reverse().map(r => ({ id: r.id, business: nameOf[orgOf(r)] || '(no name)', by: r.by, role: r.byRole || '', type: r.type, label: r.label || '', rating: r.rating || '', flowImageId: r.flowImageId || '', text: r.text, manualSteps: r.manualSteps || '', imageIds: r.imageIds || [], reply: r.reply || '', aiSummary: r.aiSummary || '', aiAt: r.aiAt || '', fixNote: r.fixNote || '', fixedAt: r.fixedAt || '', created: r.created, status: r.status }));
     return send(res, 200, { businesses, hidden: hiddenList, metrics, feedback: fb, ups: fb.filter(f => f.rating === 'up').length, downs: fb.filter(f => f.rating === 'down').length });
   }
 
