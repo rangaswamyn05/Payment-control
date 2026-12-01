@@ -37,7 +37,7 @@ async function readBody(req) {
 
 // The builder is ONE person: the first owner account of the original business. A second owner added later is not the builder.
 const isBuilder = async u => { if (u.role !== 'owner' || (u.orgId || 'main') !== 'main') return false; const o = (await db.allGlobal('users')).filter(x => x.role === 'owner' && (x.orgId || 'main') === 'main').sort((p, q) => String(p.created).localeCompare(String(q.created)) || String(p.id).localeCompare(String(q.id)))[0]; return !!o && o.id === u.id; };
-const pubUser = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, active: u.active !== false });
+const pubUser = u => ({ id: u.id, name: u.name, username: u.username, role: u.role, active: u.active !== false, teamView: u.teamView === true });
 const pubUserB = async u => ({ ...pubUser(u), ...((await isBuilder(u)) ? { builder: true } : {}) });
 
 async function audit(me, action, entity, entityId, detail) {
@@ -318,6 +318,7 @@ async function getSettings() {
     connectors: { api: { enabled: false, url: '', key: '', ...((s.connectors && s.connectors.api) || {}), fields: pickCols(s.connectors && s.connectors.api && s.connectors.api.fields, API_FIELDS, API_DEFAULT) }, extra: (s.connectors && Array.isArray(s.connectors.extra) ? s.connectors.extra : []).slice(0, 5) },
     storage: STORAGE.includes(s.storage) ? s.storage : 'app',
     orderIdMode: s.orderIdMode === 'auto' ? 'auto' : 'own',
+    uploaderView: s.uploaderView === 'team' ? 'team' : 'own',
     business: { name: '', taxId: '', taxNA: false, noInvoice: false, invoiceAns: '', invoiceMode: '', address: '', contact: '', gstRate: '', gstMode: '', gstPct: '', kind: '', industry: '', hsn: '', pan: '', payTerms: '', taxType: '', ...(s.business || {}) },
     customerFields: Array.isArray(s.customerFields) ? s.customerFields.filter(f => f && f.label && !/use\s*sample|sample\s*below/i.test(f.label)) : [],
     limits: { singlePayment: 0, collectionThreshold: 0, ...(s.limits || {}) },
@@ -326,6 +327,7 @@ async function getSettings() {
     onboarded: !!s.onboarded, invoiceStyle: s.invoiceStyle || null, invoiceSampleId: s.invoiceSampleId || '', lastExportAt: s.lastExportAt || '', lastExportById: s.lastExportById || '',
   };
 }
+const teamView = async me => RANK[me.role] < RANK.manager && (me.teamView === true || (await getSettings()).uploaderView === 'team');
 async function saveSettings(next) { if (await db.get('settings', 'main')) await db.update('settings', 'main', next); else await db.insert('settings', next); }
 
 async function notify(to, text, orderCode) { try { await db.insert('notifications', { to, text: String(text).slice(0, 300), orderCode: orderCode || '', read: false }); } catch (e) { /* never block */ } }
@@ -682,6 +684,34 @@ async function route(req, res) {
   if (a === 'me' && m === 'GET') { const me = await authed(req, url, 'uploader'); return send(res, 200, { user: await pubUserB(me) }); }
 
   // ----- users (owner)
+  if (a === 'team-view') {
+    if (b === 'request' && m === 'POST') {
+      const me = await authed(req, url, 'uploader');
+      if (RANK[me.role] >= RANK.manager || me.teamView === true) return send(res, 200, { ok: true });
+      const body = await readBody(req);
+      const open = (await db.all('requests')).find(r => r.kind === 'team_view' && r.byId === me.id && r.status === 'pending');
+      if (!open) {
+        await db.insert('requests', { kind: 'team_view', status: 'pending', by: me.name, byId: me.id, comment: String(body.note || '').slice(0, 200) });
+        await notify('role:owner', `${me.name} asks to see the whole team's orders and numbers. Approve or reject it on the Dashboard.`);
+        await notify('role:manager', `${me.name} asks to see the whole team's orders and numbers. Approve or reject it on the Dashboard.`);
+        await audit(me, 'team_view_requested', 'user', me.id, '');
+      }
+      return send(res, 200, { ok: true });
+    }
+    if (b === 'decide' && m === 'POST') {
+      const me = await authed(req, url, 'manager');
+      const body = await readBody(req);
+      const rq = body.requestId ? await db.get('requests', String(body.requestId)) : null;
+      const u = await db.get('users', String(rq ? rq.byId : body.userId || ''));
+      if (!u) throw new HttpErr(404, 'User not found');
+      if (!rq && me.role !== 'owner') throw new HttpErr(403, 'Only the owner can change this directly');
+      await db.update('users', u.id, { teamView: !!body.allow });
+      if (rq) await db.update('requests', rq.id, { status: body.allow ? 'approved' : 'rejected', decidedBy: me.name, decidedAt: new Date().toISOString() });
+      await notify('user:' + u.id, body.allow ? `${me.name} allowed you to see the whole team's orders and numbers.` : `${me.name} did not approve your team view request.`);
+      await audit(me, body.allow ? 'team_view_allowed' : 'team_view_rejected', 'user', u.id, u.username);
+      return send(res, 200, { ok: true });
+    }
+  }
   if (a === 'users') {
     const me = await authed(req, url, 'owner');
     if (!b && m === 'GET') return send(res, 200, { users: (await db.all('users')).map(pubUser) });
@@ -718,7 +748,7 @@ async function route(req, res) {
       const me = await authed(req, url, 'uploader');
       const s = await getSettings();
       const api = s.connectors.api;
-      const base = { businessName: s.businessName, onboarded: s.onboarded, orderIdMode: s.orderIdMode, customerFields: s.customerFields, business: { name: s.business.name, taxNA: s.business.taxNA } };
+      const base = { uploaderView: s.uploaderView === 'team' ? 'team' : 'own', businessName: s.businessName, onboarded: s.onboarded, orderIdMode: s.orderIdMode, customerFields: s.customerFields, business: { name: s.business.name, taxNA: s.business.taxNA } };
       if (RANK[me.role] < RANK.manager) return send(res, 200, { settings: base });
       return send(res, 200, { settings: { ...base, managerEmails: s.managerEmails, storage: s.storage, business: s.business, limits: s.limits, accounts: s.accounts, sheet: me.role === 'owner' ? { id: s.sheet.id, cols: s.sheet.cols } : {}, sheetCatalog: me.role === 'owner' ? catalog() : null, sheetEmail: me.role === 'owner' ? (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '') : '', sheetReady: !!sheetsConfig('x'), lastExportAt: s.lastExportAt, connectors: { api: { enabled: !!api.enabled, url: me.role === 'owner' ? api.url || '' : '', keySet: !!api.key, fields: api.fields }, apiCatalog: me.role === 'owner' ? API_FIELDS.map(f => ({ k: f[0], label: f[1] })) : [], extra: me.role === 'owner' ? s.connectors.extra.map(x => ({ id: x.id, name: x.name, url: x.url, keySet: !!x.key, fields: pickCols(x.fields, API_FIELDS, API_DEFAULT) })) : [] } } });
     }
@@ -740,6 +770,7 @@ async function route(req, res) {
         managerEmails: (Array.isArray(body.managerEmails) ? body.managerEmails : cur.managerEmails).map(x => String(x).trim()).filter(x => /^\S+@\S+\.\S+$/.test(x)).slice(0, 5),
         connectors: { extra: (Array.isArray(body.extraSystems) ? body.extraSystems : cur.connectors.extra).slice(0, 5).map(x => { const old = cur.connectors.extra.find(o => o.id === x.id) || {}; const u = String(x.url || '').trim(); if (u) { const bad = validateUrl(u); if (bad) throw new HttpErr(400, bad + ' (' + String(x.name || u).slice(0, 30) + ')'); } return { fields: pickCols(x.fields !== undefined ? x.fields : old.fields, API_FIELDS, API_DEFAULT), id: String(x.id || '').replace(/[^\w]/g, '').slice(0, 20) || 'sys_' + Math.random().toString(36).slice(2, 8), name: String(x.name || '').trim().slice(0, 40), url: u, key: x.key ? String(x.key) : old.key || '' }; }).filter(x => x.url), api: { fields: pickCols(inApi.fields !== undefined ? inApi.fields : curApi.fields, API_FIELDS, API_DEFAULT), enabled: !!inApi.enabled, url: inApi.url !== undefined ? String(inApi.url).trim() : curApi.url || '', key: inApi.key ? String(inApi.key) : curApi.key || '' } },
         storage: STORAGE.includes(body.storage) ? body.storage : cur.storage,
+        uploaderView: body.uploaderView === 'team' || body.uploaderView === 'own' ? body.uploaderView : (cur.uploaderView || 'own'),
         orderIdMode: body.orderIdMode === 'auto' || body.orderIdMode === 'own' ? body.orderIdMode : cur.orderIdMode,
         business: biz, customerFields: cf,
         sheet: { id: body.sheetLink !== undefined ? (String(body.sheetLink).trim() ? (sheetIdFromLink(body.sheetLink) || (() => { throw new HttpErr(400, 'That is not a Google Sheet link'); })()) : '') : cur.sheet.id, cols: body.sheetCols ? { payments: pickCols(body.sheetCols.payments, PAY_COLS, PAY_DEFAULT), orders: pickCols(body.sheetCols.orders, ORD_COLS, ORD_DEFAULT) } : cur.sheet.cols },
@@ -889,11 +920,12 @@ async function route(req, res) {
     }
     if (b === 'mine' && m === 'GET') {
       const me = await authed(req, url, 'uploader'); await ensureInvoices(me);
-      const list = (await db.all('orders')).filter(o => o.createdById === me.id).reverse();
+      const tv = await teamView(me);
+      const list = (await db.all('orders')).filter(o => tv || o.createdById === me.id).reverse();
       const allPays = await db.all('payments');
       const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
-      const mk = todayIST().slice(0, 7), mineMonth = { key: mk, ordersValue: r2(list.filter(o => o.status !== 'rejected' && String(o.created || '').startsWith(mk)).reduce((a, o) => a + (o.total || 0), 0)), orders: list.filter(o => o.status !== 'rejected' && String(o.created || '').startsWith(mk)).length, payments: allPays.filter(p => p.createdBy === me.id && p.status !== 'rejected' && String(p.date || '').startsWith(mk)).length, value: r2(allPays.filter(p => p.createdBy === me.id && p.status !== 'rejected' && String(p.date || '').startsWith(mk)).reduce((a, p) => a + p.amount, 0)) };
-      return send(res, 200, { invoiceMode: imode, month: mineMonth, orders: list.map(o => { const v = orderView(o, allPays); const invoice = invs.has(o.code); return { invoice, collected: v.collected, outstanding: v.outstanding, due: dueInfo(o, v.collected, v.outstanding), code: o.code, customer: o.customer, total: o.total, status: o.status, rejectReason: o.rejectReason || '', customerExtra: o.customerExtra || {}, modifications: o.modifications || [], canEdit: o.status === 'pending' }; }) });
+      const mk = todayIST().slice(0, 7), mineMonth = { key: mk, ordersValue: r2(list.filter(o => o.status !== 'rejected' && String(o.created || '').startsWith(mk)).reduce((a, o) => a + (o.total || 0), 0)), orders: list.filter(o => o.status !== 'rejected' && String(o.created || '').startsWith(mk)).length, payments: allPays.filter(p => (tv || p.createdBy === me.id) && p.status !== 'rejected' && String(p.date || '').startsWith(mk)).length, value: r2(allPays.filter(p => (tv || p.createdBy === me.id) && p.status !== 'rejected' && String(p.date || '').startsWith(mk)).reduce((a, p) => a + p.amount, 0)) };
+      return send(res, 200, { invoiceMode: imode, teamView: tv, month: mineMonth, orders: list.map(o => { const v = orderView(o, allPays); const invoice = invs.has(o.code); return { invoice, collected: v.collected, outstanding: v.outstanding, due: dueInfo(o, v.collected, v.outstanding), code: o.code, customer: o.customer, total: o.total, status: o.status, rejectReason: o.rejectReason || '', customerExtra: o.customerExtra || {}, modifications: o.modifications || [], canEdit: o.status === 'pending' }; }) });
     }
     if (c === 'edit' && m === 'POST') {
       const me = await authed(req, url, 'uploader');
@@ -1072,7 +1104,8 @@ async function route(req, res) {
   if (a === 'payments') {
     if (b === 'mine' && m === 'GET') {
       const me = await authed(req, url, 'uploader'); await ensureInvoices(me);
-      const mineP = (await db.all('payments')).filter(p => p.createdBy === me.id).reverse();
+      const tv2 = await teamView(me);
+      const mineP = (await db.all('payments')).filter(p => tv2 || p.createdBy === me.id).reverse();
       const invs = new Set((await db.all('invoices')).map(i => i.orderCode)), imode = ((await getSettings()).business || {}).invoiceMode || 'payment';
       return send(res, 200, { invoiceMode: imode, payments: mineP.map(p => ({ txnId: p.txnId || '', refNo: p.refNo || '', payer: p.payer || '', note: p.note || '', canEdit: !['verified', 'cash_confirmed', 'rejected'].includes(p.status) && !p.deleted && !(p.deleteRequest && p.deleteRequest.status === 'pending'), invoice: invs.has(p.orderCode), id: p.id, orderCode: p.orderCode, amount: p.amount, mode: p.mode, date: p.date, created: p.created, seq: p.seq, status: p.status, deleted: !!p.deleted, deleteReq: p.deleteRequest ? { status: p.deleteRequest.status, note: p.deleteRequest.note || '' } : null, reason: p.reason || '', validationNote: RANK[me.role] >= RANK.manager ? payNote(p) : payNote(p).replace(NOTE_PROVIDE, 'Waiting for the bank statement check').replace(/^Unable to validate: .*$/, 'Could not be matched on the bank statement yet. A manager will review it.') })) });
     }
@@ -1273,7 +1306,7 @@ async function route(req, res) {
   }
   if (a === 'requests') {
     const me = await authed(req, url, 'manager');
-    if (!b && m === 'GET') return send(res, 200, { requests: (await db.all('requests')).filter(r => r.status === 'pending').reverse() });
+    if (!b && m === 'GET') return send(res, 200, { requests: (await db.all('requests')).filter(r => r.status === 'pending' && r.kind !== 'team_view').reverse() });
     const r = await db.get('requests', b);
     if (!r || r.status !== 'pending') throw new HttpErr(404, 'Request not found');
     if (me.role !== 'owner' && r.kind !== 'change_plan') throw new HttpErr(403, 'Only the owner can decide this');
@@ -1297,11 +1330,11 @@ async function route(req, res) {
     const me = await authed(req, url, 'uploader');
     await ensureInvoices(me);
     const [orders, invs, pays, st] = await Promise.all([db.all('orders'), db.all('invoices'), db.all('payments'), getSettings()]);
-    const imode = (st.business || {}).invoiceMode || 'payment', mgr = RANK[me.role] >= RANK.manager, rows = [];
+    const imode = (st.business || {}).invoiceMode || 'payment', mgr = RANK[me.role] >= RANK.manager, rows = [], tv3 = st.uploaderView === 'team' || me.teamView === true;
     for (const inv of invs) {
       const o = orders.find(x => x.code === inv.orderCode); if (!o) continue;
       const op = pays.filter(p => p.orderCode === o.code && p.status !== 'rejected');
-      if (!mgr && o.createdById !== me.id && !op.some(p => p.createdBy === me.id)) continue;
+      if (!mgr && !tv3 && o.createdById !== me.id && !op.some(p => p.createdBy === me.id)) continue;
       if (imode === 'order') { const v = orderView(o, pays); rows.push({ no: inv.no, code: o.code, customer: o.customer, amount: v.collected, date: String(inv.created || o.created || '').slice(0, 10), paymentId: '' }); }
       else for (const p of op.filter(x => VERIFIED.includes(x.status))) rows.push({ no: p.invoiceNo || (inv.no + '-' + (p.seq || 1)), code: o.code, customer: o.customer, amount: p.amount, date: String(p.date || '').slice(0, 10), mode: p.mode, paymentId: p.id });
     }
@@ -1320,7 +1353,7 @@ async function route(req, res) {
     if (!inv && !((await getSettings()).business || {}).noInvoice && ['open', 'closed'].includes(o.status)) inv = await db.insert('invoices', { orderCode: o.code, no: 'INV-' + o.code, generatedBy: o.approvedBy || 'System' });
     if (!inv) throw new HttpErr(404, 'No invoice for this order yet');
     const pays = (await db.all('payments')).filter(p => same(p.orderCode, o.code));
-    if (RANK[me.role] < RANK.manager && o.createdById !== me.id && !pays.some(p => p.createdBy === me.id)) throw new HttpErr(403, 'You can only open invoices for orders you worked on');
+    if (RANK[me.role] < RANK.manager && !(await teamView(me)) && o.createdById !== me.id && !pays.some(p => p.createdBy === me.id)) throw new HttpErr(403, 'You can only open invoices for orders you worked on');
     const st = await getSettings(), one = pid ? pays.find(x => x.id === pid && VERIFIED.includes(x.status)) : null;
     if (pid && !one) throw new HttpErr(404, pay1 ? `This payment is "${pay1.status}", not validated yet. Its invoice is created once the payment is validated.` : 'Payment not found');
     let args;
@@ -1427,6 +1460,7 @@ async function route(req, res) {
       newPayments: inMonth.length,
       newOrdersValue: r2(orders.filter(o => o.status !== 'rejected' && (month === 'all' || String(o.created || '').startsWith(month))).reduce((a, o) => a + (o.total || 0), 0)),
       newPaymentsValue: r2(inMonth.reduce((a, p) => a + p.amount, 0)),
+      teamViewRequests: (await db.all('requests')).filter(r => r.kind === 'team_view' && r.status === 'pending').map(r => ({ id: r.id, by: r.by, note: r.comment || '' })),
       byPerson: (() => { const per = {}, get = (id, nm) => per[id || nm || '?'] || (per[id || nm || '?'] = { name: nm || 'Unknown', orders: 0, payments: 0, value: 0 }); for (const o of orders) if (o.status !== 'rejected' && (month === 'all' || String(o.created || '').startsWith(month))) get(o.createdById, o.createdBy).orders++; for (const p of inMonth) { const x = get(p.createdBy, p.createdByName); x.payments++; x.value = r2(x.value + p.amount); } return Object.values(per).sort((a, b) => b.value - a.value || b.orders - a.orders); })(),
       received: r2(cnt.reduce((s, p) => s + p.amount, 0)),
       receivedCash: r2(cnt.filter(p => p.mode === 'cash').reduce((s, p) => s + p.amount, 0)),
@@ -1434,7 +1468,7 @@ async function route(req, res) {
       byStatus: { verified: sum(p => VERIFIED.includes(p.status)), awaiting: sum(p => UNVERIFIED.includes(p.status)), flagged: sum(p => p.status === 'flagged') },
       flaggedCount: live.filter(p => p.status === 'flagged').length,
       ownerPending: live.filter(p => p.approval === 'pending_owner' || p.status === 'cash_pending').length,
-      adjustRequests: (await db.all('requests')).filter(r => r.status === 'pending').length,
+      adjustRequests: (await db.all('requests')).filter(r => r.status === 'pending' && r.kind !== 'team_view').length,
       deleteRequests: (await db.all('payments')).filter(p => p.deleteRequest && p.deleteRequest.status === 'pending' && p.status !== 'rejected').length,
       validatedTotal: sums(cnt).validated, manualTotal: sums(cnt).manual, notValidatedTotal: sums(cnt).unverified,
       cashPendingCount: live.filter(p => p.status === 'cash_pending').length,
