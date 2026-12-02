@@ -103,7 +103,7 @@ function shell(active, inner) {
   const lnk = ([h, t, hint]) => `<a href="${h}" class="${active === h ? 'on' : ''}${h === '#/box' ? ' hl' : h === '#/feedback' ? ' hl fb' : ''}"${hint ? ` data-tip="${hint}"` : ''}>${h === '#/box' || h === '#/feedback' ? '✨ ' : ''}${t}</a>`;
   const isFx = h => h === '#/box' || h === '#/feedback';
   const nav = items.filter(i => !isFx(i[0])).map(lnk).join(''), fxs = items.filter(i => isFx(i[0])).map(lnk).join('');
-  return `<header class="top"><div class="brand"><div class="logo">${ICON.shield}</div><span>Profitline</span></div><nav class="nav" aria-label="Main">${nav}</nav><div class="rt"><div class="me"><div style="text-align:right"><div style="font-weight:600">${esc(u.name)}</div><div class="muted" style="font-size:12px;text-transform:capitalize">${esc(u.role)} · <a href="#/login" data-act="logout" style="text-decoration:underline">Sign out</a></div></div><div class="av">${esc(u.name[0] || '?')}</div></div><div class="fxs">${fxs}</div></div></header>${!mgr && active !== '#/box' ? '<a href="#/box" class="fbfab" aria-label="Send feedback or escalate an issue">💬 Feedback / Escalate</a>' : ''}${S.health && S.health.db === 'memory' ? '<div class="note warn" style="border-radius:0;text-align:center">Demo storage: data is not saved permanently until the database is connected.</div>' : ''}${setupBanner()}<main class="wrap">${inner}</main>`;
+  return `<header class="top"><div class="brand"><div class="logo">${ICON.shield}</div><span>Profitline</span></div><nav class="nav" aria-label="Main">${nav}</nav><div class="rt"><div class="me"><div style="text-align:right"><div style="font-weight:600">${esc(u.name)}</div><div class="muted" style="font-size:12px;text-transform:capitalize">${esc(u.role)} · <a href="#/login" data-act="logout" style="text-decoration:underline">Sign out</a></div></div><div class="av">${esc(u.name[0] || '?')}</div></div><div class="fxs">${fxs}</div></div></header>${!mgr && active !== '#/box' ? '<a href="#/box" class="fbfab" aria-label="Send feedback or escalate an issue">💬 Feedback / Escalate</a>' : ''}${S.health && S.health.db === 'memory' ? '<div class="note warn" style="border-radius:0;text-align:center">Demo storage: data is not saved permanently until the database is connected.</div>' : ''}${trialBanner()}${setupBanner()}<main class="wrap">${inner}</main>`;
 }
 
 // ---------- views ----------
@@ -132,7 +132,7 @@ function viewLogin() {
   ${setup ? rolesCard() : ''}<form class="card" id="lf" autocomplete="on">${setup ? '<h2 style="margin-bottom:12px">' + (su ? 'Create your business account' : 'Create the owner account') + '</h2>' + (su ? '<div class="field"><label for="bz">Business name</label><input id="bz" class="in" autocomplete="organization"></div>' : '') + '<div class="field"><label for="nm">Your name</label><input id="nm" class="in" autocomplete="name"></div>' : ''}
   <div class="field"><label for="un">Username</label><input id="un" class="in" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
   <div class="field"><label for="pw">Password${setup ? ' <span class="opt">(at least 8 characters)</span>' : ''}</label><input id="pw" type="password" class="in" autocomplete="${setup ? 'new-password' : 'current-password'}"></div>
-  <div class="err" id="lerr" style="min-height:18px;margin-bottom:6px"></div><button class="btn p" style="width:100%" type="submit">${setup ? 'Start your free trial' : 'Sign in'}</button></form>
+  <div class="err" id="lerr" style="min-height:18px;margin-bottom:6px"></div><button class="btn p" style="width:100%" type="submit">${setup ? 'Start your free trial' : 'Sign in'}</button>${su ? '<p class="muted" style="text-align:center;margin:10px 0 0;font-size:13px">15 days free. No card needed.</p>' : ''}</form>
   ${setup ? '' : '<p style="text-align:center;margin-top:12px;font-size:14px"><a href="#/login" id="fgt" style="text-decoration:underline">Forgot password?</a></p>'}
   ${first ? '' : `<p style="text-align:center;margin-top:14px;font-size:14px"><a href="#/login" id="swm" style="text-decoration:underline">${su ? 'Already have an account? Sign in' : 'New business? Start your free trial'}</a></p>`}
   ${demo ? '<div class="note" style="margin-top:16px"><b>Demo logins</b><div style="margin-top:4px">Usernames: owner, manager, uploader. Password: demo1234</div></div>' : ''}
@@ -387,7 +387,7 @@ async function viewBuilder() {
   const tile = (big, small) => `<div class="card" style="padding:14px;flex:1;min-width:150px"><div style="font-size:24px;font-weight:700">${big}</div><div class="muted" style="font-size:13px">${small}</div></div>`;
   const sym = b => { const col = { good: '#2E7D32', ok: '#E0A100', low: '#C62828', none: '#B8C2CC' }[b.level], bar = v => `<span style="display:inline-block;width:34px;height:6px;background:#E6ECF1;border-radius:3px;vertical-align:middle"><span style="display:block;height:6px;width:${v === null ? 0 : Math.round(v * 0.34)}px;background:${col};border-radius:3px"></span></span>`;
     return `<span title="${b.level === 'none' ? 'Not enough payments yet (needs 5 screenshot payments)' : 'Accuracy ' + b.accuracy + '%, validated by statement ' + b.autoPct + '%'}" style="white-space:nowrap"><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${col};vertical-align:middle;margin-right:6px"></span>${bar(b.accuracy)} ${bar(b.autoPct)}<div class="muted" style="font-size:11px">${b.level === 'none' ? 'too early' : 'read ' + b.accuracy + '% · checked ' + b.autoPct + '%'}</div></span>`; };
-  const biz = d.businesses.map(b => `<div class="tr" style="min-width:820px"><div class="c" style="flex:1.6"><b>${esc(b.name)}</b><div class="muted" style="font-size:12px">${esc([b.kind, b.industry].filter(Boolean).join(' · '))}</div></div><div class="c">${b.team}</div><div class="c">${b.orders}</div><div class="c">${b.payments}</div><div class="c">${b.feedback}</div><div class="c">${dt(b.signedUp)}</div><div class="c">${dt(b.lastActive)}</div><div class="c" style="flex:1.5">${sym(b)}${b.org === 'main' ? '' : ` <a href="#/builder" data-act="bHide" data-org="${esc(b.org)}" style="font-size:11px;color:#6B7785;text-decoration:underline">Hide</a>`}</div></div>`).join('');
+  const biz = d.businesses.map(b => `<div class="tr" style="min-width:820px"><div class="c" style="flex:1.6"><b>${esc(b.name)}</b><div class="muted" style="font-size:12px">${esc([b.kind, b.industry].filter(Boolean).join(' · '))}</div></div><div class="c">${b.team}</div><div class="c">${b.orders}</div><div class="c">${b.payments}</div><div class="c">${b.feedback}</div><div class="c">${dt(b.signedUp)}</div><div class="c">${dt(b.lastActive)}</div><div class="c" style="flex:1.5">${sym(b)}${b.sub ? `<div style="font-size:11px;margin-top:4px">${b.sub.active ? 'Subscribed (' + esc(b.sub.plan) + ')' : b.sub.request ? '<b>Asked to subscribe: ' + esc(b.sub.request.plan) + ', ' + esc(b.sub.request.term) + 'ly</b>' : 'Free trial'} <a href="#/builder" data-act="bSub" data-org="${esc(b.org)}" data-on="${b.sub.active ? '0' : '1'}" style="text-decoration:underline">${b.sub.active ? 'Switch off' : 'Switch on'}</a></div>` : ''}${b.org === 'main' ? '' : ` <a href="#/builder" data-act="bHide" data-org="${esc(b.org)}" style="font-size:11px;color:#6B7785;text-decoration:underline">Hide</a>`}</div></div>`).join('');
   const hid = (d.hidden || []).length ? `<div class="muted" style="font-size:12px;margin-top:8px">Hidden from the numbers (test businesses): ${d.hidden.map(h => esc(h.name) + ' <a href="#/builder" data-act="bShow" data-org="' + esc(h.org) + '" style="text-decoration:underline">Show</a>').join(' · ')}</div>` : '';
   const fb = d.feedback.map(f => `<div style="border-top:1px solid #EEF2F6;padding:10px 0"><div style="font-size:13px" class="muted"><b style="color:#1B2733">${esc(f.business)}</b> · ${esc(f.by)} · ${dt(f.created)} ${f.rating === 'up' ? '👍' : f.rating === 'down' ? '👎' : ''} ${f.type === 'problem' ? '· business problem' : ''} ${f.label ? '· ' + esc(f.label) : ''} · <b>${({ resolved: f.fixNote ? 'Fixed' : 'Solved by AI', needs_you: 'Waiting for their answer', with_builder: 'Needs the builder' })[f.status] || 'Received'}</b></div><div>${esc(f.text)}</div>${f.fixNote ? `<div class="note" style="margin-top:6px;font-size:13px;background:#ECFDF3;border-color:#ABEFC6"><b>Fixed</b> · ${dt(f.fixedAt)}<div>${esc(f.fixNote)}</div></div>` : ''}${f.aiAt ? `<div class="note" style="margin-top:6px;font-size:13px"><b>${({ resolved: 'AI reviewed and solved', needs_you: 'AI reviewed, waiting for their answer', with_builder: 'AI reviewed, needs you' })[f.status] || 'AI reviewed'}</b> · ${dt(f.aiAt)}${f.aiSummary ? `<div><b>Issue found:</b> ${esc(f.aiSummary)}</div>` : ''}${f.reply ? `<div><b>${f.status === 'needs_you' ? 'Question asked' : 'Solution given'}:</b> ${esc(f.reply)}</div>` : ''}</div>` : `<div class="muted" style="font-size:13px;margin-top:4px">Not reviewed by AI yet</div>`}${f.flowImageId ? `<div><a href="${imgUrl(f.flowImageId)}" target="_blank" rel="noopener" style="color:var(--acc);font-weight:600;font-size:13px">Screenshot</a></div>` : ''}${shotThumbs(f.imageIds)}${f.manualSteps ? `<div class="muted" style="font-size:13px">Their steps today: ${esc(f.manualSteps)}</div>` : ''}</div>`).join('') || '<div class="muted">No feedback yet.</div>';
   const edits = m.fieldEdits.map(e => `${esc(e.field)} ${e.n}`).join(' · ');
@@ -406,6 +406,21 @@ function rolesCard(compact) {
   ${r('Uploader', 'Adds payments.')}
   ${r('Manager', 'Sees balances and confirms cash.')}
   ${r('Owner', 'Manages people and settings.')}</div>`;
+}
+
+async function viewSubscribe() {
+  const d = await api('GET', 'billing'); S.billing = d.billing;
+  const bl = d.billing, owner = S.user.role === 'owner', P = d.plans, inr = n => '₹' + n.toLocaleString('en-IN');
+  const status = bl.state === 'subscribed' ? `<div class="note good"><b>You are subscribed</b>${bl.plan && P[bl.plan] ? ': ' + esc(P[bl.plan].name) + ', billed ' + esc(bl.term) + 'ly' : ''}.</div>`
+    : bl.state === 'exempt' ? '<div class="note">This business does not need a plan.</div>'
+    : bl.state === 'trial' ? `<div class="note warn"><b>Free trial: ${bl.daysLeft} day${bl.daysLeft === 1 ? '' : 's'} left.</b> Ends ${new Date(bl.trialEnds).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}. Subscribe any time to carry on without a break.</div>`
+    : '<div class="note bad"><b>Your free trial has ended.</b> You can still view everything. Subscribe to add and change things again.</div>';
+  const asked = bl.request && bl.state !== 'subscribed' ? `<div class="note good">Request received: ${esc((P[bl.request.plan] || {}).name || '')}, ${esc(bl.request.term)}ly. We will contact you with payment details and switch your plan on.</div>` : '';
+  const card = (k) => `<div class="card"><h2 style="margin-bottom:4px">${esc(P[k].name)}</h2><div class="muted" style="margin-bottom:12px">${k === 'api' ? 'Everything in Basic, plus sync with your other business systems.' : 'Orders, payments, bank checks, invoices and roles.'}</div>
+    <div style="font-size:26px;font-weight:700">${inr(P[k].month)} <span class="muted" style="font-size:14px;font-weight:400">a month</span></div>
+    <div style="margin:4px 0 14px"><b>${inr(P[k].year)}</b> <span class="muted">a year</span></div>
+    ${owner && bl.state !== 'subscribed' && bl.state !== 'exempt' ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" data-act="subscribe" data-plan="${k}" data-term="month">Subscribe monthly</button><button class="btn" data-act="subscribe" data-plan="${k}" data-term="year">Subscribe yearly</button></div>` : ''}</div>`;
+  return { active: '#/subscribe', html: `<div class="head"><div><h1>Plan</h1><div class="muted">${d.trialDays}-day free trial for every new business, then pick a plan.</div></div></div>${status}${asked}<div class="grid2" style="margin-top:12px">${card('basic')}${card('api')}</div>${owner ? '' : '<p class="muted" style="margin-top:12px">Only the owner can subscribe.</p>'}` };
 }
 
 function viewHelp(tab) {
@@ -475,6 +490,8 @@ const ACT = {
   async rejectOrder(el) { const reason = await ask({ title: 'Reject this order', label: 'Reason', ok: 'Reject', danger: true }); if (!reason) return; try { await api('POST', `orders/${encodeURIComponent(el.dataset.code)}/reject`, { reason }); toast('Order rejected'); render(); } catch (ex) { toast(ex.message, true); } },
   async userToggle(el) { try { await api('PATCH', 'users/' + el.dataset.id, { active: el.dataset.active !== '1' }); render(); } catch (ex) { toast(ex.message, true); } },
   async bHide(el) { try { await api('POST', 'builder/exclude', { org: el.dataset.org, exclude: true }); render(); } catch (ex) { toast(ex.message, true); } },
+  async bSub(el) { try { await api('POST', 'builder/subscription', { org: el.dataset.org, active: el.dataset.on === '1' }); render(); } catch (ex) { toast(ex.message, true); } },
+  async subscribe(el) { try { const r = await api('POST', 'billing/subscribe', { plan: el.dataset.plan, term: el.dataset.term }); S.billing = r.billing; toast('Request sent. We will contact you with payment details.'); render(); } catch (ex) { toast(ex.message, true); } },
   async bShow(el) { try { await api('POST', 'builder/exclude', { org: el.dataset.org, exclude: false }); render(); } catch (ex) { toast(ex.message, true); } },
   async userReset(el) { const pw = await ask({ title: 'Reset password', label: 'New password (at least 8 characters)', ok: 'Reset', minLen: 8 }); if (!pw) return; try { await api('PATCH', 'users/' + el.dataset.id, { password: pw }); toast('Password reset'); } catch (ex) { toast(ex.message, true); } },
   async testSheet() { try { const r = await api('POST', 'settings/test-sheet'); toast(r.ok ? 'Test row added to your sheet' : (r.error || 'Could not add a row'), !r.ok); } catch (ex) { toast(ex.message, true); } },
@@ -503,6 +520,7 @@ async function render() {
     else if (a === 'invoices') v = await viewInvoices();
     else if (a === 'inbox') v = await viewInbox();
     else if (a === 'help') v = viewHelp(b);
+    else if (a === 'subscribe') v = await viewSubscribe();
     else if (a === 'box') v = await viewBox();
     else if (a === 'feedback') v = await viewBox('feedback');
     else if (a === 'fix' && b) v = await viewFix(b);
@@ -520,6 +538,7 @@ async function render() {
   } catch (ex) { if (my !== rid) return; v = { active: '', html: `<div class="note bad">${esc(ex.message)}</div><p><a class="btn" href="#/">Back to start</a></p>` }; }
   if (my !== rid || !S.user) return;
   if (!S.badgeLoaded) { S.badgeLoaded = true; loadBadges(); }
+  try { S.billing = (await api('GET', 'billing')).billing; } catch (e) { /* the banner is a convenience */ }
   if (S.user.role === 'owner' && !S.setupDone) { try { S.setupSteps = await setupSteps(); if (S.setupSteps.every(x => x.done)) S.setupDone = true; } catch (e) { /* banner is a convenience */ } }
   if (my !== rid) return;
   $app.innerHTML = shell(v.active, v.html);
@@ -539,6 +558,13 @@ async function setupSteps() {
   ];
 }
 // A banner that stays on every page until the owner has finished the three set-up steps.
+function trialBanner() {
+  const b = S.billing; if (!b || !S.user || (b.state !== 'trial' && b.state !== 'expired')) return '';
+  const owner = S.user.role === 'owner';
+  if (b.state === 'expired') return `<div class="note bad" style="border-radius:0;text-align:center"><b>Your 15-day free trial has ended.</b> You can view everything, but adding and changing are paused. ${owner ? '<a class="btn s p" href="#/subscribe" style="margin-left:8px">Subscribe</a>' : 'Ask the owner to subscribe.'}</div>`;
+  if (b.daysLeft > 5 && !owner) return '';
+  return `<div class="note" style="border-radius:0;text-align:center;background:#EAF6F3">Free trial: <b>${b.daysLeft} day${b.daysLeft === 1 ? '' : 's'} left.</b> ${owner ? '<a class="btn s" href="#/subscribe" style="margin-left:8px">See plans and subscribe</a>' : ''}</div>`;
+}
 function setupBanner() {
   const st = S.setupSteps; if (!st || S.setupDone || !S.user || S.user.role !== 'owner') return '';
   const left = st.filter(x => !x.done); if (!left.length) return '';

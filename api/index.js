@@ -147,6 +147,23 @@ async function ensureDemoOrg() {
   await demoInvoices();
 }
 
+
+// ---------- free trial and plans ----------
+// New businesses get a 15-day free trial. After it ends, and until the owner subscribes, nothing can be added or changed (everything can still be read, so no data is ever locked away).
+// The original business and the demo are exempt. There is no payment gateway yet: the owner asks to subscribe and the builder switches the plan on after payment is received.
+const TRIAL_DAYS = 15;
+const PLANS = { basic: { name: 'Basic', month: 1000, year: 8000 }, api: { name: 'With API integration', month: 1200, year: 10000 } };
+async function billingOf(u) {
+  if (!u.orgId || u.orgId === 'main' || u.orgId === DEMO_ORG || u.demo) return { state: 'exempt' };
+  const s = await db.get('settings', 'main');
+  let start = s && s.trialStart;
+  if (!start) { start = new Date().toISOString(); if (s) await db.update('settings', 'main', { trialStart: start }); else await db.insert('settings', { id: 'main', trialStart: start }); }
+  const request = (s && s.subRequest) || null;
+  if (s && s.subscription && s.subscription.active) return { state: 'subscribed', plan: s.subscription.plan || '', term: s.subscription.term || '', request };
+  const end = new Date(+new Date(start) + TRIAL_DAYS * 864e5), left = Math.ceil((end - Date.now()) / 864e5);
+  return { state: left > 0 ? 'trial' : 'expired', daysLeft: Math.max(0, left), trialEnds: end.toISOString(), request };
+}
+
 async function authed(req, url, min) {
   let tok = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!tok && url) tok = url.searchParams.get('t') || '';
@@ -156,6 +173,10 @@ async function authed(req, url, min) {
   if (!u || u.active === false) throw new HttpErr(401, 'This account is not active');
   if (RANK[u.role] < RANK[min]) throw new HttpErr(403, 'Your role cannot do this');
   db.setOrg(u.orgId);
+  if (req.method && req.method !== 'GET' && req.method !== 'HEAD' && !(url && /\/billing\b/.test(url.pathname))) {
+    const bl = await billingOf(u);
+    if (bl.state === 'expired') throw new HttpErr(402, 'Your 15-day free trial has ended. Subscribe to keep adding and changing things. Everything you entered is safe and can still be viewed.');
+  }
   // A demo user who stays signed in (no new login) still gets the December sample data, once per server instance.
   if (u.orgId === DEMO_ORG && !global.__demoDecDone) { global.__demoDecDone = true; try { await demoDecember(); await demoDue(); await demoInvoices(); } catch (e) { global.__demoDecDone = false; } }
   return u;
@@ -642,7 +663,7 @@ async function route(req, res) {
     if (!fails.has(key)) fails.set(key, []); fails.get(key).push(Date.now());
     const org = 'org_' + crypto.randomBytes(6).toString('hex');
     db.setOrg(org);
-    await db.insert('settings', { id: 'main', businessName: biz, business: { name: biz }, noDemo: true });
+    await db.insert('settings', { id: 'main', businessName: biz, business: { name: biz }, noDemo: true, trialStart: new Date().toISOString() });
     const u = await db.insert('users', { name: String(body.name).trim(), username, role: 'owner', active: true, pw: A.hashPassword(body.password) });
     await audit(u, 'signup', 'user', u.id, 'New business: ' + biz);
     return send(res, 200, { token: A.sign({ uid: u.id }), user: pubUser(u) });
@@ -690,6 +711,23 @@ async function route(req, res) {
   }
 
   if (a === 'me' && m === 'GET') { const me = await authed(req, url, 'uploader'); return send(res, 200, { user: await pubUserB(me) }); }
+
+  // ----- free trial and subscription
+  if (a === 'billing' && !b && m === 'GET') {
+    const me = await authed(req, url, 'uploader');
+    return send(res, 200, { billing: await billingOf(me), plans: PLANS, trialDays: TRIAL_DAYS });
+  }
+  if (a === 'billing' && b === 'subscribe' && m === 'POST') {
+    const me = await authed(req, url, 'owner');
+    const body = await readBody(req), plan = PLANS[body.plan] ? body.plan : '', term = body.term === 'year' ? 'year' : body.term === 'month' ? 'month' : '';
+    if (!plan || !term) throw new HttpErr(400, 'Choose a plan and monthly or yearly');
+    const bl = await billingOf(me);
+    if (bl.state === 'exempt') throw new HttpErr(400, 'This business does not need a plan');
+    if (bl.state === 'subscribed') throw new HttpErr(400, 'You are already subscribed');
+    await db.update('settings', 'main', { subRequest: { plan, term, at: new Date().toISOString(), by: me.name, byUsername: me.username } });
+    await audit(me, 'subscribe_requested', 'billing', 'main', PLANS[plan].name + ', ' + term + 'ly');
+    return send(res, 200, { ok: true, billing: await billingOf(me) });
+  }
 
   // ----- users (owner)
   if (a === 'team-view') {
@@ -1573,6 +1611,21 @@ async function route(req, res) {
     db.setOrg(org); await saveSettings({ excludedFromBuilder: !!body.exclude }); db.setOrg(me.orgId);
     return send(res, 200, { ok: true });
   }
+  if (a === 'builder' && b === 'subscription' && m === 'POST') {
+    const me = await authed(req, url, 'owner');
+    if (!(await isBuilder(me))) throw new HttpErr(403, 'Only the builder can do this');
+    const body = await readBody(req), org = String(body.org || '');
+    if (!org || org === 'main' || org === DEMO_ORG) throw new HttpErr(400, 'Pick another business');
+    const row = (await db.allGlobal('settings')).find(st => st.id === 'main_' + org);
+    if (!row) throw new HttpErr(404, 'Business not found');
+    db.setOrg(org);
+    const rq = row.subRequest || {};
+    const plan = PLANS[body.plan] ? body.plan : (rq.plan || 'basic'), term = body.term === 'year' ? 'year' : body.term === 'month' ? 'month' : (rq.term || 'month');
+    await db.update('settings', 'main', { subscription: body.active === false ? { active: false } : { active: true, plan, term, since: new Date().toISOString() } });
+    db.setOrg(me.orgId);
+    await audit(me, body.active === false ? 'subscription_off' : 'subscription_on', 'billing', org, '');
+    return send(res, 200, { ok: true });
+  }
   if (a === 'builder' && !b && m === 'GET') {
     const me = await authed(req, url, 'owner');
     if (!(await isBuilder(me))) throw new HttpErr(403, 'Only the builder can see this');
@@ -1602,7 +1655,8 @@ async function route(req, res) {
       const st = sets.find(x => (x.id === 'main' ? 'main' : String(x.id).replace(/^main_/, '')) === o) || {}, b = st.business || {};
       const us = users.filter(u => orgOf(u) === o), ps = pays.filter(p => orgOf(p) === o);
       const last = [...ps.map(p => p.created), ...us.map(u => u.created)].filter(Boolean).sort().pop() || '';
-      return { org: o, name: nameOf[o] || '(no name)', kind: b.kind || '', industry: b.industry || '', team: us.length, orders: orders.filter(x => orgOf(x) === o).length, payments: ps.length, signedUp: (us.find(u => u.role === 'owner') || us[0] || {}).created || '', lastActive: last, feedback: reqs.filter(r => r.kind === 'idea' && orgOf(r) === o).length, ...(() => {
+      const sub = o === 'main' || o === DEMO_ORG ? null : { active: !!(st.subscription && st.subscription.active), plan: (st.subscription && st.subscription.plan) || '', request: st.subRequest || null, trialStart: st.trialStart || '' };
+      return { org: o, sub, name: nameOf[o] || '(no name)', kind: b.kind || '', industry: b.industry || '', team: us.length, orders: orders.filter(x => orgOf(x) === o).length, payments: ps.length, signedUp: (us.find(u => u.role === 'owner') || us[0] || {}).created || '', lastActive: last, feedback: reqs.filter(r => r.kind === 'idea' && orgOf(r) === o).length, ...(() => {
         const sh = ps.filter(p => p.status !== 'rejected' && p.mode !== 'cash'), rd = sh.filter(p => p.imageId), ed = rd.reduce((n, p) => n + (p.edited || []).length, 0), av = sh.filter(p => p.verifyMethod === 'statement' && p.status === 'verified').length;
         const acc = rd.length ? Math.round((1 - ed / (rd.length * 6)) * 1000) / 10 : null, auto = sh.length ? Math.round(av * 1000 / sh.length) / 10 : null;
         const level = sh.length < 5 || acc === null ? 'none' : acc >= 90 && auto >= 70 ? 'good' : acc >= 75 && auto >= 40 ? 'ok' : 'low';
