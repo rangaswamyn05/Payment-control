@@ -42,6 +42,7 @@ async function api(method, path, body) {
   const r = await fetch('/api/' + path, { method, headers: { 'Content-Type': 'application/json', ...(S.tok ? { Authorization: 'Bearer ' + S.tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
   let j = {}; try { j = await r.json(); } catch (e) { /* not json */ }
   if (r.status === 401 && S.tok && path !== 'login') { logout(); S.loginMsg = 'Your session ended, so nothing was lost or saved. Please sign in again and repeat the last step.'; render(); throw new Error(j.error || 'Please sign in again'); }
+  if (r.status === 402) S.billingAt = 0;
   if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.data = j; e.status = r.status; throw e; }
   return j;
 }
@@ -83,7 +84,7 @@ function confirmBox({ title, text, ok = 'Confirm', danger }) {
 }
 const imgUrl = id => `/api/images/${encodeURIComponent(id)}?t=${encodeURIComponent(S.tok)}`;
 
-function logout() { S.tok = ''; S.user = null; S.savedAt = ''; S.setupChecked = false; S.setupDone = false; S.setupSteps = null; try { sessionStorage.removeItem('pc_setup_seen'); } catch (e) { /* ignore */ } localStorage.removeItem('pc_tok'); S.add = null; location.hash = '#/login'; render(); }
+function logout() { S.billing = null; S.billingAt = 0; S.subShown = false; S.tok = ''; S.user = null; S.savedAt = ''; S.setupChecked = false; S.setupDone = false; S.setupSteps = null; try { sessionStorage.removeItem('pc_setup_seen'); } catch (e) { /* ignore */ } localStorage.removeItem('pc_tok'); S.add = null; location.hash = '#/login'; render(); }
 const go = h => { location.hash = h; };
 function backBtn(fallback) { return `<button class="back" data-act="back" data-fallback="${fallback || '#/'}">${ICON.back}Back</button>`; }
 
@@ -546,7 +547,10 @@ async function render() {
   } catch (ex) { if (my !== rid) return; v = { active: '', html: `<div class="note bad">${esc(ex.message)}</div><p><a class="btn" href="#/">Back to start</a></p>` }; }
   if (my !== rid || !S.user) return;
   if (!S.badgeLoaded) { S.badgeLoaded = true; loadBadges(); }
-  try { S.billing = (await api('GET', 'billing')).billing; } catch (e) { /* the banner is a convenience */ }
+  if (!S.billingAt || Date.now() - S.billingAt > 60000) { // refresh in the background; redraw only when the trial state changed
+    S.billingAt = Date.now();
+    api('GET', 'billing').then(r => { const o = S.billing, n = r.billing; S.billing = n; if (!o || o.state !== n.state || o.daysLeft !== n.daysLeft) render(); }).catch(() => { /* the banner is a convenience */ });
+  }
   if (S.billing && S.billing.state === 'expired' && S.user.role === 'owner' && !S.subShown && location.hash !== '#/subscribe') { S.subShown = true; return go('#/subscribe'); }
   if (S.user.role === 'owner' && !S.setupDone) { try { S.setupSteps = await setupSteps(); if (S.setupSteps.every(x => x.done)) S.setupDone = true; } catch (e) { /* banner is a convenience */ } }
   if (my !== rid) return;
