@@ -94,6 +94,7 @@ function shell(active, inner) {
   if (!mgr) items.push(['#/home', 'Home', 'Your orders: what is collected, what is outstanding and who to chase next.'], ['#/new-order', 'New order', 'Start here for a new customer booking: phone number, order total and the first advance screenshot.']);
   items.push(['#/add', 'Add payment', 'For a later instalment on an order that already exists.'], ['#/mine', mgr ? 'My entries' : 'My submissions', mgr ? 'Payments you entered yourself, with their status.' : 'The orders and payments you have sent in, with their status.'], ['#/inbox', 'Inbox' + (S.unread ? `<span class="pill">${S.unread}</span>` : ''), 'Updates for you: approvals, changes asked for and alerts.']);
   items.push(['#/invoices', 'Invoices', 'Every invoice, to view or download as a PDF.']);
+  items.push(['#/help', 'Help', 'Step-by-step guide: what to enter in each field.']);
   if (mgr) items.push(['#/audit', 'Audit log']);
   if (u.role === 'owner') items.push(['#/reports', 'Reports'], ['#/team', 'Team'], ['#/settings', 'Settings']);
   if (u.builder) items.push(['#/builder', 'Builder', 'Every business\'s feedback and usage numbers, in one place. Only you see this.']);
@@ -407,6 +408,32 @@ function rolesCard(compact) {
   ${r('Owner', 'Manages people and settings.')}</div>`;
 }
 
+function viewHelp(tab) {
+  const T = [
+    ['setup', 'Set up business', 'Owner, once. Where: Settings. Fields marked * are required before the team can start.',
+      [['Business name *', 'Your trading name'], ['Kind of business', 'Sole proprietor, Partnership, Private limited company, LLP or Other'], ['Industry', 'Pick the closest one'], ['GST *', 'GST registered (regular), GST composition scheme, or Not registered'], ['GST or tax number *', 'Your number. If none applies, tick "GST or tax is not applicable to my business"'], ['Do you still want to create invoices? *', 'Yes, create invoices, or No invoices'], ['How should invoices be created? *', 'One invoice per order, or one per payment / transaction'], ['Business address *', 'Printed on every invoice'], ['Phone and email on the invoice', 'Optional'], ['Sample invoice', 'Optional. Upload one so invoices follow your style'], ['Amounts including or excluding GST *', 'Asked when you upload a sample invoice. Choose to match it'], ['GST rate (%) *', 'Your rate, for example 18'], ['Business bank accounts *', 'Select + Add a bank account. Add every account customers pay into. Only the last 4 digits are kept. A statement is accepted only if it matches one of them'], ['Does your business have standard pricing?', 'Yes: orders below your lowest standard price are held for review. No: choose whether to review every new order'], ['Standard prices', 'One per line: name, price. For example: Wedding package, 150000'], ['What can uploaders (sales) see?', 'Only their own orders and payments, or the whole team\'s'], ['How are orders numbered?', 'Sales types their own order IDs, or Profitline creates them'], ['Storage', 'Profitline only, plus Google Sheet, plus your own system (API), or all three'], ['Owner approval above (₹)', 'Entries above this go to the owner. Limits flag, they never block'], ['Alert when an order collects more than (₹)', 'You are notified when an order collects more than this']],
+      'Then open Team to add your people.'],
+    ['order', 'New order', 'Sales, Manager or Owner. Where: New order. Use it for a new customer; the first advance screenshot starts it.',
+      [['Payment type', 'UPI, Bank transfer, Cheque, Cash or Card / Razorpay'], ['Screenshot', 'Drop the screenshot from the payment app, not a photo of the screen. Amount, transaction ID, date and phone number are read for you. Check every value'], ['Customer phone number', '10-digit mobile number'], ['Client name', 'As on the invoice'], ['Order ID', 'Your own order ID, or leave blank if Profitline numbers orders'], ['Total order value (₹)', 'The full agreed amount, not just this payment'], ['Product or service', 'Shown on the invoice, for example Wedding album'], ['Number of units', 'For example 2'], ['When will the customer pay the rest?', 'A complete payment plan (upload the quotation or Excel with dates), only the next payment date, or Skip']],
+      'Select Submit for validation. A manager approves the order, which locks the total and creates the invoice.'],
+    ['payment', 'Add payment', 'Sales, Manager or Owner. Where: Add payment. Use it for a later instalment on an order that already exists.',
+      [['Payment type', 'UPI, Bank transfer, Cheque, Cash or Card / Razorpay'], ['Screenshot', 'Drop it first. Amount, transaction ID, date and any order ID are read for you. Check them'], ['Customer phone number', '10-digit mobile number'], ['Order ID', 'The order this payment belongs to']],
+      'Select Submit for validation. Cash is typed by hand and stays "to confirm" until a different person confirms it. The same transaction ID twice is refused. You can edit your own payment until it is validated.'],
+    ['statement', 'Bank statement', 'Manager or Owner. Before you start: the owner has added the business bank account in Settings.',
+      [['1. Download', 'The month\'s statement from your bank as Excel (.xlsx) or CSV. PDF is not supported yet'], ['2. Upload', 'Open Statement and drop the file'], ['3. Match', 'Each online payment is matched by transaction ID and marked validated'], ['4. Pending', 'Anything not found stays pending, never marked wrong. See Review, then Validation pending'], ['5. Invoices', 'Validated payments create their invoice. Open Invoices to view it or download the PDF']],
+      'Credits on the statement with no payment record are listed so nothing is missed.'],
+    ['team', 'Team and access', 'Owner. Where: Team. Fields for Add a person:',
+      [['Name', 'Their full name'], ['Username', 'What they sign in with'], ['Password', 'At least 8 characters'], ['Role', 'Uploader, Manager or Owner'], ['Who can do what', 'Uploader: adds payments, sees own entries by default. Manager: sees all balances and orders, approves orders, confirms cash, reviews flagged entries, uploads statements. Owner: everything a manager does, plus people, settings and the Sheet or API connection'], ['Built-in checks', 'No one verifies their own entry. Every action is in the audit log']],
+      'Stuck? Use the Feedback / Escalate button.']
+  ];
+  const cur = T.find(x => x[0] === tab) || T[0];
+  const tabs = T.map(x => `<a href="#/help/${x[0]}" class="btn s${x[0] === cur[0] ? ' p' : ''}" style="margin:0 6px 6px 0">${esc(x[1])}</a>`).join('');
+  const rows = cur[3].map(r => `<tr><td style="padding:10px 12px 10px 0;vertical-align:top;font-weight:600;width:34%;border-top:1px solid #e5e7eb">${esc(r[0])}</td><td style="padding:10px 0;vertical-align:top;border-top:1px solid #e5e7eb">${esc(r[1])}</td></tr>`).join('');
+  return { active: '#/help', html: `<div class="head"><div><h1>Help</h1><div class="muted">What to enter in each field. Pick a topic.</div></div></div>
+  <div style="margin-bottom:10px">${tabs}</div>
+  <div class="card"><h2 style="margin-bottom:6px">${esc(cur[1])}</h2><div class="muted" style="margin-bottom:10px">${esc(cur[2])}</div><table style="width:100%;border-collapse:collapse"><tbody>${rows}</tbody></table><p style="margin-top:14px">${esc(cur[4])}</p></div>` };
+}
+
 async function viewTeam() {
   const { users } = await api('GET', 'users');
   const rows = users.map(u => `<div class="tr" style="min-width:560px"><div class="c1"><b>${esc(u.name)}</b><div class="muted" style="font-size:13px">${esc(u.username)}</div></div><div class="c" style="text-transform:capitalize">${esc(u.role)}</div><div class="c">${u.active ? '<span class="badge good">Active</span>' : '<span class="badge">Disabled</span>'}</div><div class="c1" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn s" data-act="userReset" data-id="${u.id}">Reset password</button>${u.role === 'uploader' ? `<button class="btn s" data-act="teamView" data-id="${u.id}" data-on="${u.teamView ? 1 : 0}">${u.teamView ? 'Team view: on' : 'Allow team view'}</button>` : ''}${u.id === S.user.id ? '' : `<button class="btn s ${u.active ? 'd' : ''}" data-act="userToggle" data-id="${u.id}" data-active="${u.active ? 1 : 0}">${u.active ? 'Disable' : 'Enable'}</button>`}</div></div>`).join('');
@@ -475,6 +502,7 @@ async function render() {
     else if (a === 'mine') v = await viewMine();
     else if (a === 'invoices') v = await viewInvoices();
     else if (a === 'inbox') v = await viewInbox();
+    else if (a === 'help') v = viewHelp(b);
     else if (a === 'box') v = await viewBox();
     else if (a === 'feedback') v = await viewBox('feedback');
     else if (a === 'fix' && b) v = await viewFix(b);
@@ -515,7 +543,7 @@ function setupBanner() {
   const st = S.setupSteps; if (!st || S.setupDone || !S.user || S.user.role !== 'owner') return '';
   const left = st.filter(x => !x.done); if (!left.length) return '';
   const pct = Math.round(100 * (st.length - left.length) / st.length);
-  return `<div class="note warn" style="border-radius:0;display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap;text-align:left"><span><b>Your business set-up is ${pct}% complete.</b> Get to 100% to start using the app. Still to do: ${left.map(x => esc(x.t.toLowerCase())).join(', ')}.</span><span aria-hidden="true" style="display:inline-block;width:120px;height:8px;border-radius:4px;background:#E3E6EA;overflow:hidden"><span style="display:block;height:100%;width:${pct}%;background:var(--acc,#0A7)"></span></span><a class="btn s p" href="${left[0].go}">Next: ${esc(left[0].t.toLowerCase())}</a></div>`;
+  return `<div class="note warn" style="border-radius:0;display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap;text-align:left"><span><b>Your business set-up is ${pct}% complete.</b> Get to 100% to start using the app. Still to do: ${left.map(x => esc(x.t.toLowerCase())).join(', ')}.</span><span aria-hidden="true" style="display:inline-block;width:120px;height:8px;border-radius:4px;background:#E3E6EA;overflow:hidden"><span style="display:block;height:100%;width:${pct}%;background:var(--acc,#0A7)"></span></span><a class="btn s p" href="${left[0].go}">Next: ${esc(left[0].t.toLowerCase())}</a><a class="btn s" href="#/help/setup">Help: what to enter</a></div>`;
 }
 async function setupPrompt() {
   if (S.setupChecked || !S.user || S.user.role !== 'owner') return;
@@ -528,7 +556,7 @@ async function setupPrompt() {
     const nx = steps.findIndex(x => !x.done);
     const { ov, close } = modal(`<h2>Set up your business</h2><p class="muted">Three quick steps before your team starts. You can come back to any of them later.</p>
       <div style="display:flex;flex-direction:column;gap:10px;margin:14px 0">${steps.map((x, i) => `<a href="${x.go}" data-x="go" style="display:flex;gap:12px;align-items:flex-start;text-decoration:none;color:inherit;padding:10px 12px;border:1px solid var(--line,#e3e6ea);border-radius:10px"><span aria-hidden="true" style="font-weight:700;color:${x.done ? 'var(--acc)' : 'var(--mut,#667)'}">${x.done ? '✓' : (i + 1)}</span><span><b>${esc(x.t)}</b>${x.done ? ' <span class="muted">(done)</span>' : ''}<div class="muted" style="font-size:13px">${esc(x.d)}</div></span></a>`).join('')}</div>
-      <div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn" data-x="no">Not now</button><a class="btn p" href="${steps[nx].go}" data-x="go">Start with: ${esc(steps[nx].t)}</a></div>`);
+      <div style="display:flex;gap:10px;justify-content:flex-end"><a class="btn" href="#/help/setup" data-x="go">Help: what to enter</a><button class="btn" data-x="no">Not now</button><a class="btn p" href="${steps[nx].go}" data-x="go">Start with: ${esc(steps[nx].t)}</a></div>`);
     ov.addEventListener('click', e => { const x = e.target.closest('[data-x]'); if (x) close(); });
   } catch (e) { /* the prompt is a convenience: never block the app */ }
 }
