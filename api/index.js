@@ -149,9 +149,9 @@ async function ensureDemoOrg() {
 
 
 // ---------- free trial and plans ----------
-// New businesses get a 15-day free trial. After it ends, and until the owner subscribes, nothing can be added or changed (everything can still be read, so no data is ever locked away).
+// New businesses get a 3-day free trial. After it ends, and until the owner subscribes, nothing can be added or changed (everything can still be read, so no data is ever locked away).
 // The original business and the demo are exempt. There is no payment gateway yet: the owner asks to subscribe and the builder switches the plan on after payment is received.
-const TRIAL_DAYS = 15;
+const TRIAL_DAYS = 3;
 const PLANS = { basic: { name: 'Basic', month: 1000, year: 8000 }, api: { name: 'With API integration', month: 1200, year: 10000 } };
 async function billingOf(u) {
   if (!u.orgId || u.orgId === 'main' || u.orgId === DEMO_ORG || u.demo) return { state: 'exempt' };
@@ -177,7 +177,7 @@ async function authed(req, url, min) {
   db.setOrg(u.orgId);
   if (req.method && req.method !== 'GET' && req.method !== 'HEAD' && !(url && /\/billing\b/.test(url.pathname))) {
     const bl = await billingOf(u);
-    if (bl.state === 'expired') throw new HttpErr(402, 'Your 15-day free trial has ended. Subscribe to keep adding and changing things. Everything you entered is safe and can still be viewed.');
+    if (bl.state === 'expired') throw new HttpErr(402, 'Your 3-day free trial has ended. Subscribe to keep adding and changing things. Everything you entered is safe and can still be viewed.');
   }
   // A demo user who stays signed in (no new login) still gets the December sample data, once per server instance.
   if (u.orgId === DEMO_ORG && !global.__demoDecDone) { global.__demoDecDone = true; try { await demoDecember(); await demoDue(); await demoInvoices(); } catch (e) { global.__demoDecDone = false; } }

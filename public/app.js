@@ -133,7 +133,7 @@ function viewLogin() {
   ${setup ? rolesCard() : ''}<form class="card" id="lf" autocomplete="on">${setup ? '<h2 style="margin-bottom:12px">' + (su ? 'Create your business account' : 'Create the owner account') + '</h2>' + (su ? '<div class="field"><label for="bz">Business name</label><input id="bz" class="in" autocomplete="organization"></div>' : '') + '<div class="field"><label for="nm">Your name</label><input id="nm" class="in" autocomplete="name"></div>' : ''}
   <div class="field"><label for="un">Username</label><input id="un" class="in" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
   <div class="field"><label for="pw">Password${setup ? ' <span class="opt">(at least 8 characters)</span>' : ''}</label><input id="pw" type="password" class="in" autocomplete="${setup ? 'new-password' : 'current-password'}"></div>
-  <div class="err" id="lerr" style="min-height:18px;margin-bottom:6px"></div><button class="btn p" style="width:100%" type="submit">${setup ? 'Start your free trial' : 'Sign in'}</button>${su ? '<p class="muted" style="text-align:center;margin:10px 0 0;font-size:13px">15 days free. No card needed.</p>' : ''}</form>
+  <div class="err" id="lerr" style="min-height:18px;margin-bottom:6px"></div><button class="btn p" style="width:100%" type="submit">${setup ? 'Start your free trial' : 'Sign in'}</button>${su ? '<p class="muted" style="text-align:center;margin:10px 0 0;font-size:13px">3 days free. No card needed.</p>' : ''}</form>
   ${setup ? '' : '<p style="text-align:center;margin-top:12px;font-size:14px"><a href="#/login" id="fgt" style="text-decoration:underline">Forgot password?</a></p>'}
   ${first ? '' : `<p style="text-align:center;margin-top:14px;font-size:14px"><a href="#/login" id="swm" style="text-decoration:underline">${su ? 'Already have an account? Sign in' : 'New business? Start your free trial'}</a></p>`}
   ${demo ? '<div class="note" style="margin-top:16px"><b>Demo logins</b><div style="margin-top:4px">Usernames: owner, manager, uploader. Password: demo1234</div></div>' : ''}
@@ -578,7 +578,7 @@ async function setupSteps() {
 function trialBanner() {
   const b = S.billing; if (!b || !S.user || (b.state !== 'trial' && b.state !== 'expired')) return '';
   const owner = S.user.role === 'owner';
-  if (b.state === 'expired') return `<div class="note bad" style="border-radius:0;text-align:center"><b>${b.renewal ? 'Your plan has ended.' : 'Your 15-day free trial has ended.'}</b> You can view everything, but adding and changing are paused. ${owner ? '<a class="btn s p" href="#/subscribe" style="margin-left:8px">Subscribe</a>' : 'Ask the owner to subscribe.'}</div>`;
+  if (b.state === 'expired') return `<div class="note bad" style="border-radius:0;text-align:center"><b>${b.renewal ? 'Your plan has ended.' : 'Your 3-day free trial has ended.'}</b> You can view everything, but adding and changing are paused. ${owner ? '<a class="btn s p" href="#/subscribe" style="margin-left:8px">Subscribe</a>' : 'Ask the owner to subscribe.'}</div>`;
   if (b.daysLeft > 5 && !owner) return '';
   return `<div class="note" style="border-radius:0;text-align:center;background:#EAF6F3">Free trial: <b>${b.daysLeft} day${b.daysLeft === 1 ? '' : 's'} left.</b> ${owner ? '<a class="btn s" href="#/subscribe" style="margin-left:8px">See plans and subscribe</a>' : ''}</div>`;
 }
