@@ -410,16 +410,16 @@ function rolesCard(compact) {
 
 async function viewSubscribe() {
   const d = await api('GET', 'billing'); S.billing = d.billing;
-  const bl = d.billing, owner = S.user.role === 'owner', P = d.plans, inr = n => '₹' + n.toLocaleString('en-IN');
-  const status = bl.state === 'subscribed' ? `<div class="note good"><b>You are subscribed</b>${bl.plan && P[bl.plan] ? ': ' + esc(P[bl.plan].name) + ', billed ' + esc(bl.term) + 'ly' : ''}.</div>`
+  const online = !!d.online, bl = d.billing, owner = S.user.role === 'owner', P = d.plans, inr = n => '₹' + n.toLocaleString('en-IN');
+  const status = bl.state === 'subscribed' ? `<div class="note good"><b>You are subscribed</b>${bl.plan && P[bl.plan] ? ': ' + esc(P[bl.plan].name) + ', billed ' + esc(bl.term) + 'ly' : ''}.${bl.until ? ' Paid until ' + new Date(bl.until).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) + '.' : ''}</div>`
     : bl.state === 'exempt' ? '<div class="note">This business does not need a plan.</div>'
     : bl.state === 'trial' ? `<div class="note warn"><b>Free trial: ${bl.daysLeft} day${bl.daysLeft === 1 ? '' : 's'} left.</b> Ends ${new Date(bl.trialEnds).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}. Subscribe any time to carry on without a break.</div>`
-    : '<div class="note bad"><b>Your free trial has ended.</b> You can still view everything. Subscribe to add and change things again.</div>';
+    : `<div class="note bad"><b>${bl.renewal ? 'Your plan has ended.' : 'Your free trial has ended.'}</b> You can still view everything. ${bl.renewal ? 'Renew' : 'Subscribe'} to add and change things again.</div>`;
   const asked = bl.request && bl.state !== 'subscribed' ? `<div class="note good">Request received: ${esc((P[bl.request.plan] || {}).name || '')}, ${esc(bl.request.term)}ly. We will contact you with payment details and switch your plan on.</div>` : '';
   const card = (k) => `<div class="card"><h2 style="margin-bottom:4px">${esc(P[k].name)}</h2><div class="muted" style="margin-bottom:12px">${k === 'api' ? 'Everything in Basic, plus sync with your other business systems.' : 'Orders, payments, bank checks, invoices and roles.'}</div>
     <div style="font-size:26px;font-weight:700">${inr(P[k].month)} <span class="muted" style="font-size:14px;font-weight:400">a month</span></div>
     <div style="margin:4px 0 14px"><b>${inr(P[k].year)}</b> <span class="muted">a year</span></div>
-    ${owner && bl.state !== 'subscribed' && bl.state !== 'exempt' ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" data-act="subscribe" data-plan="${k}" data-term="month">Subscribe monthly</button><button class="btn" data-act="subscribe" data-plan="${k}" data-term="year">Subscribe yearly</button></div>` : ''}</div>`;
+    ${owner && bl.state !== 'exempt' && !(bl.state === 'subscribed' && !bl.until) ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" data-act="${online ? 'pay' : 'subscribe'}" data-plan="${k}" data-term="month">${online ? 'Pay ' + inr(P[k].month) + ' monthly' : 'Subscribe monthly'}</button><button class="btn" data-act="${online ? 'pay' : 'subscribe'}" data-plan="${k}" data-term="year">${online ? 'Pay ' + inr(P[k].year) + ' yearly' : 'Subscribe yearly'}</button></div>` : ''}</div>`;
   return { active: '#/subscribe', html: `<div class="head"><div><h1>Plan</h1><div class="muted">${d.trialDays}-day free trial for every new business, then pick a plan.</div></div></div>${status}${asked}<div class="grid2" style="margin-top:12px">${card('basic')}${card('api')}</div>${owner ? '' : '<p class="muted" style="margin-top:12px">Only the owner can subscribe.</p>'}` };
 }
 
@@ -491,6 +491,14 @@ const ACT = {
   async userToggle(el) { try { await api('PATCH', 'users/' + el.dataset.id, { active: el.dataset.active !== '1' }); render(); } catch (ex) { toast(ex.message, true); } },
   async bHide(el) { try { await api('POST', 'builder/exclude', { org: el.dataset.org, exclude: true }); render(); } catch (ex) { toast(ex.message, true); } },
   async bSub(el) { try { await api('POST', 'builder/subscription', { org: el.dataset.org, active: el.dataset.on === '1' }); render(); } catch (ex) { toast(ex.message, true); } },
+  async pay(el) {
+    try {
+      const o = await api('POST', 'billing/checkout', { plan: el.dataset.plan, term: el.dataset.term });
+      if (!window.Razorpay) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js'; s.onload = ok; s.onerror = () => no(new Error('Could not load the payment window. Check your connection.')); document.head.appendChild(s); });
+      new window.Razorpay({ key: o.keyId, amount: o.amount, currency: o.currency, name: o.name, description: o.description, order_id: o.orderId, prefill: o.prefill, theme: { color: '#0F766E' },
+        handler: async r => { try { const v = await api('POST', 'billing/verify', r); S.billing = v.billing; toast('Payment received. Your plan is on.'); render(); } catch (ex) { toast(ex.message, true); } } }).open();
+    } catch (ex) { toast(ex.message, true); }
+  },
   async subscribe(el) { try { const r = await api('POST', 'billing/subscribe', { plan: el.dataset.plan, term: el.dataset.term }); S.billing = r.billing; toast('Request sent. We will contact you with payment details.'); render(); } catch (ex) { toast(ex.message, true); } },
   async bShow(el) { try { await api('POST', 'builder/exclude', { org: el.dataset.org, exclude: false }); render(); } catch (ex) { toast(ex.message, true); } },
   async userReset(el) { const pw = await ask({ title: 'Reset password', label: 'New password (at least 8 characters)', ok: 'Reset', minLen: 8 }); if (!pw) return; try { await api('PATCH', 'users/' + el.dataset.id, { password: pw }); toast('Password reset'); } catch (ex) { toast(ex.message, true); } },
@@ -539,6 +547,7 @@ async function render() {
   if (my !== rid || !S.user) return;
   if (!S.badgeLoaded) { S.badgeLoaded = true; loadBadges(); }
   try { S.billing = (await api('GET', 'billing')).billing; } catch (e) { /* the banner is a convenience */ }
+  if (S.billing && S.billing.state === 'expired' && S.user.role === 'owner' && !S.subShown && location.hash !== '#/subscribe') { S.subShown = true; return go('#/subscribe'); }
   if (S.user.role === 'owner' && !S.setupDone) { try { S.setupSteps = await setupSteps(); if (S.setupSteps.every(x => x.done)) S.setupDone = true; } catch (e) { /* banner is a convenience */ } }
   if (my !== rid) return;
   $app.innerHTML = shell(v.active, v.html);
@@ -561,7 +570,7 @@ async function setupSteps() {
 function trialBanner() {
   const b = S.billing; if (!b || !S.user || (b.state !== 'trial' && b.state !== 'expired')) return '';
   const owner = S.user.role === 'owner';
-  if (b.state === 'expired') return `<div class="note bad" style="border-radius:0;text-align:center"><b>Your 15-day free trial has ended.</b> You can view everything, but adding and changing are paused. ${owner ? '<a class="btn s p" href="#/subscribe" style="margin-left:8px">Subscribe</a>' : 'Ask the owner to subscribe.'}</div>`;
+  if (b.state === 'expired') return `<div class="note bad" style="border-radius:0;text-align:center"><b>${b.renewal ? 'Your plan has ended.' : 'Your 15-day free trial has ended.'}</b> You can view everything, but adding and changing are paused. ${owner ? '<a class="btn s p" href="#/subscribe" style="margin-left:8px">Subscribe</a>' : 'Ask the owner to subscribe.'}</div>`;
   if (b.daysLeft > 5 && !owner) return '';
   return `<div class="note" style="border-radius:0;text-align:center;background:#EAF6F3">Free trial: <b>${b.daysLeft} day${b.daysLeft === 1 ? '' : 's'} left.</b> ${owner ? '<a class="btn s" href="#/subscribe" style="margin-left:8px">See plans and subscribe</a>' : ''}</div>`;
 }

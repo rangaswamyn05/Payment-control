@@ -105,3 +105,9 @@ Static pages in `public/`, one serverless function in `api/index.js` (no depende
 
 - `node eval/run-reader.js` scores what the app extracts from payment screenshots (amount, transaction ID, date, phone, payment plan) against expected answers, and fails if a wrong amount would be shown without a confirm prompt. Cases are in `eval/reader-cases.json`. Add a case for every real screenshot that misreads: paste the text from "What the reader saw".
 - `node eval/scenarios.js` runs ten business scenarios on demo data (full payment and auto-close, plans, mismatch approval, duplicate ID, missing ID, cash approval, wrong statement amount, role walls, total change approval).
+
+## Free trial and online payment
+
+New businesses get a 15-day free trial from sign-up. After it ends (or after a paid term ends) adding and changing are paused with a 402 message; viewing stays open. The owner is taken to the Plan page. The original business and the demo are exempt.
+
+Online payment uses Razorpay Orders. Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in Vercel (use test keys first). The server creates the order, the browser opens Razorpay Checkout, and the server confirms the signature before switching the plan on (31 days for monthly, 365 for yearly; paying early adds to the current term). Until the keys are set, the Plan page shows "Subscribe" buttons that record a request, and the builder switches the plan on from the Builder page.

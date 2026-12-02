@@ -159,7 +159,9 @@ async function billingOf(u) {
   let start = s && s.trialStart;
   if (!start) { start = new Date().toISOString(); if (s) await db.update('settings', 'main', { trialStart: start }); else await db.insert('settings', { id: 'main', trialStart: start }); }
   const request = (s && s.subRequest) || null;
-  if (s && s.subscription && s.subscription.active) return { state: 'subscribed', plan: s.subscription.plan || '', term: s.subscription.term || '', request };
+  const sub = s && s.subscription;
+  if (sub && sub.active && (!sub.until || +new Date(sub.until) > Date.now())) return { state: 'subscribed', plan: sub.plan || '', term: sub.term || '', until: sub.until || '', request };
+  if (sub && sub.active && sub.until) return { state: 'expired', daysLeft: 0, renewal: true, plan: sub.plan || '', term: sub.term || '', until: sub.until, request };
   const end = new Date(+new Date(start) + TRIAL_DAYS * 864e5), left = Math.ceil((end - Date.now()) / 864e5);
   return { state: left > 0 ? 'trial' : 'expired', daysLeft: Math.max(0, left), trialEnds: end.toISOString(), request };
 }
@@ -715,7 +717,38 @@ async function route(req, res) {
   // ----- free trial and subscription
   if (a === 'billing' && !b && m === 'GET') {
     const me = await authed(req, url, 'uploader');
-    return send(res, 200, { billing: await billingOf(me), plans: PLANS, trialDays: TRIAL_DAYS });
+    return send(res, 200, { billing: await billingOf(me), plans: PLANS, trialDays: TRIAL_DAYS, online: !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) });
+  }
+  // Online payment through Razorpay (works once RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are set in Vercel; until then the subscribe request is used)
+  if (a === 'billing' && b === 'checkout' && m === 'POST') {
+    const me = await authed(req, url, 'owner');
+    const kid = process.env.RAZORPAY_KEY_ID || '', ksec = process.env.RAZORPAY_KEY_SECRET || '';
+    if (!kid || !ksec) throw new HttpErr(400, 'Online payment is not switched on yet. Use "Ask us to switch it on" instead.');
+    const body = await readBody(req), plan = PLANS[body.plan] ? body.plan : '', term = body.term === 'year' ? 'year' : body.term === 'month' ? 'month' : '';
+    if (!plan || !term) throw new HttpErr(400, 'Choose a plan and monthly or yearly');
+    const bl = await billingOf(me);
+    if (bl.state === 'exempt') throw new HttpErr(400, 'This business does not need a plan');
+    const amount = PLANS[plan][term] * 100;
+    const r = await fetch('https://api.razorpay.com/v1/orders', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Basic ' + Buffer.from(kid + ':' + ksec).toString('base64') }, body: JSON.stringify({ amount, currency: 'INR', receipt: ('pl_' + me.orgId + '_' + Date.now()).slice(0, 40), notes: { org: String(me.orgId), plan, term } }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.id) throw new HttpErr(502, 'Could not start the payment. Please try again.');
+    await db.update('settings', 'main', { pendingOrder: { id: j.id, plan, term, amount, at: new Date().toISOString() } });
+    return send(res, 200, { keyId: kid, orderId: j.id, amount, currency: 'INR', name: 'Profit Line', description: PLANS[plan].name + ', ' + term + 'ly', prefill: { name: me.name } });
+  }
+  if (a === 'billing' && b === 'verify' && m === 'POST') {
+    const me = await authed(req, url, 'owner');
+    const ksec = process.env.RAZORPAY_KEY_SECRET || '';
+    if (!ksec) throw new HttpErr(400, 'Online payment is not switched on yet');
+    const body = await readBody(req), s = (await db.get('settings', 'main')) || {}, po = s.pendingOrder;
+    if (!po || !body.razorpay_order_id || po.id !== String(body.razorpay_order_id)) throw new HttpErr(400, 'This payment does not match your open order');
+    const good = crypto.createHmac('sha256', ksec).update(po.id + '|' + String(body.razorpay_payment_id || '')).digest('hex');
+    const given = Buffer.from(String(body.razorpay_signature || '')), want = Buffer.from(good);
+    if (!(given.length === want.length && crypto.timingSafeEqual(given, want))) throw new HttpErr(400, 'The payment could not be confirmed');
+    const days = po.term === 'year' ? 365 : 31, now = Date.now();
+    const base = s.subscription && s.subscription.active && s.subscription.until && new Date(s.subscription.until) > now ? +new Date(s.subscription.until) : now;
+    await db.update('settings', 'main', { subscription: { active: true, plan: po.plan, term: po.term, since: new Date(now).toISOString(), until: new Date(base + days * 864e5).toISOString(), paymentId: String(body.razorpay_payment_id), via: 'razorpay' }, pendingOrder: null });
+    await audit(me, 'subscribed_online', 'billing', 'main', PLANS[po.plan].name + ', ' + po.term + 'ly, Rs ' + po.amount / 100 + ', payment ' + body.razorpay_payment_id);
+    return send(res, 200, { ok: true, billing: await billingOf(me) });
   }
   if (a === 'billing' && b === 'subscribe' && m === 'POST') {
     const me = await authed(req, url, 'owner');
