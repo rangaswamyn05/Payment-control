@@ -109,7 +109,7 @@ function shell(active, inner) {
 
 // ---------- views ----------
 function viewForgot() {
-  return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Reset password</h1><p class="muted" style="margin-bottom:14px">Enter your username, the reset code from the person who runs this app, and a new password.</p>
+  return { html: `<div class="login"><div style="display:flex;align-items:center;gap:12px"><div class="logo" style="width:48px;height:48px;border-radius:12px;flex:0 0 auto">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Reset password</h1><p class="muted" style="margin-bottom:14px">Enter your username, the reset code from the person who runs this app, and a new password.</p>
   <form class="card" id="rf" autocomplete="off"><div class="field"><label for="ru">Username</label><input id="ru" class="in" autocapitalize="none" spellcheck="false"></div>
   <div class="field"><label for="rc">Reset code</label><input id="rc" type="password" class="in" autocomplete="off"></div>
   <div class="field"><label for="rp">New password <span class="opt">(at least 8 characters)</span></label><input id="rp" type="password" class="in" autocomplete="new-password"></div>
@@ -129,7 +129,7 @@ function viewLogin() {
   if (S.forgot) return viewForgot();
   const demo = S.health && S.health.demo;
   const first = S.health && S.health.needsSetup, su = !!S.signup && !first, setup = first || su;
-  return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin-top:14px">Profitline</h1><p class="muted" style="margin:4px 0 20px">Avoid fraud. Ensure money stays inside the business.</p>${S.loginMsg ? '<div class="note warn" role="alert" style="margin:0 0 14px">' + esc(S.loginMsg) + '</div>' : ''}
+  return { html: `<div class="login"><div class="logo" style="width:48px;height:48px;border-radius:12px">${ICON.shield.replace('width="18" height="18"', 'width="28" height="28"')}</div><h1 style="margin:0">Profitline</h1></div><p class="muted" style="margin:4px 0 20px">Avoid fraud. Ensure money stays inside the business.</p>${S.loginMsg ? '<div class="note warn" role="alert" style="margin:0 0 14px">' + esc(S.loginMsg) + '</div>' : ''}
   ${setup ? rolesCard() : ''}<form class="card" id="lf" autocomplete="on">${setup ? '<h2 style="margin-bottom:12px">' + (su ? 'Create your business account' : 'Create the owner account') + '</h2>' + (su ? '<div class="field"><label for="bz">Business name</label><input id="bz" class="in" autocomplete="organization"></div>' : '') + '<div class="field"><label for="nm">Your name</label><input id="nm" class="in" autocomplete="name"></div>' : ''}
   <div class="field"><label for="un">Username</label><input id="un" class="in" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
   <div class="field"><label for="pw">Password${setup ? ' <span class="opt">(at least 8 characters)</span>' : ''}</label><input id="pw" type="password" class="in" autocomplete="${setup ? 'new-password' : 'current-password'}"></div>
