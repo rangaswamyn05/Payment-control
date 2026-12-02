@@ -84,7 +84,7 @@ function confirmBox({ title, text, ok = 'Confirm', danger }) {
 }
 const imgUrl = id => `/api/images/${encodeURIComponent(id)}?t=${encodeURIComponent(S.tok)}`;
 
-function logout() { S.billing = null; S.billingAt = 0; S.subShown = false; S.tok = ''; S.user = null; S.savedAt = ''; S.setupChecked = false; S.setupDone = false; S.setupSteps = null; try { sessionStorage.removeItem('pc_setup_seen'); } catch (e) { /* ignore */ } localStorage.removeItem('pc_tok'); S.add = null; location.hash = '#/login'; render(); }
+function logout() { S.setupAt = 0; S.billing = null; S.billingAt = 0; S.subShown = false; S.tok = ''; S.user = null; S.savedAt = ''; S.setupChecked = false; S.setupDone = false; S.setupSteps = null; try { sessionStorage.removeItem('pc_setup_seen'); } catch (e) { /* ignore */ } localStorage.removeItem('pc_tok'); S.add = null; location.hash = '#/login'; render(); }
 const go = h => { location.hash = h; };
 function backBtn(fallback) { return `<button class="back" data-act="back" data-fallback="${fallback || '#/'}">${ICON.back}Back</button>`; }
 
@@ -161,12 +161,10 @@ function viewLogin() {
 const periodName = m => m === 'all' ? 'all time' : /^\d{4}$/.test(m) ? m : /^\d{4}-\d{2}-\d{2}$/.test(m) ? new Date(m + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : monthName(m);
 const monthName = m => { const x = /^(\d{4})-(\d{2})$/.exec(m); return x ? ['January','February','March','April','May','June','July','August','September','October','November','December'][+x[2]-1] + ' ' + x[1] : m; };
 async function viewDashboard(month) {
-  const auto = !month;
-  month = month || new Date().toISOString().slice(0, 7);
+  if (!month) { try { month = localStorage.getItem('pl_period') || ''; } catch (e) { month = ''; } }
+  month = month || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 7); // the current month, in the user's own time zone
   const q = m => 'summary?period=' + m + (S.acct && S.acct !== 'all' ? '&account=' + encodeURIComponent(S.acct) : '');
   let s = await api('GET', q(month));
-  // Nothing in the current month and nobody picked a month: show overall instead of an empty dashboard.
-  if (auto && !s.received && !(s.byStatus.verified + s.byStatus.awaiting + s.byStatus.flagged)) { const all = await api('GET', q('all')); if (all.received || all.byStatus.verified + all.byStatus.awaiting + all.byStatus.flagged) { s = all; month = 'all'; } }
   const kind = month === 'all' ? 'all' : /^\d{4}$/.test(month) ? 'year' : /^\d{4}-\d{2}-\d{2}$/.test(month) ? 'day' : 'month';
   const yr = (month === 'all' ? new Date().toISOString().slice(0, 4) : month.slice(0, 4));
   const yrs = []; for (let y = +new Date().toISOString().slice(0, 4); y >= 2020; y--) yrs.push(y);
@@ -180,7 +178,7 @@ async function viewDashboard(month) {
   <div style="margin-bottom:12px">${(() => { const parts = [[s.flaggedCount, 'flagged'], [s.cashPendingCount, 'cash to confirm'], [Math.max(0, s.ownerPending - s.cashPendingCount), 'to approve'], [s.pendingOrders, 'new order' + (s.pendingOrders === 1 ? '' : 's') + ' to approve'], [s.adjustRequests, 'change request' + (s.adjustRequests === 1 ? '' : 's')]].filter(x => x[0] > 0); const n = s.flaggedCount + s.ownerPending + s.pendingOrders; return `<a href="#/review" class="badge ${n ? 'warn' : 'good'}" style="font-size:13px;padding:7px 12px;text-decoration:none">${n ? 'Needs your review · ' + n + ' · ' + parts.map(x => x[0] + ' ' + x[1]).join(' · ') : 'Nothing needs your review'}</a>`; })()}</div>
   <div class="row" style="margin-bottom:16px">
    <div class="card kpi"><div class="l">Outstanding from clients</div><div class="v">${inr(s.outstanding)}</div><div class="muted">across ${s.openOrders} open order${s.openOrders === 1 ? '' : 's'}</div></div>
-   <div class="card kpi"><div class="l">Validation completed</div><div class="v">${inr(s.validatedTotal + s.manualTotal)}</div><div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:13px"><div style="display:flex;justify-content:space-between;gap:10px"><span class="muted"><span class="dot" style="background:#12B76A"></span>Validated by system</span><b>${inr(s.validatedTotal)}</b></div><div style="display:flex;justify-content:space-between;gap:10px"><span class="muted"><span class="dot" style="background:#7A5AF8"></span>Validated manually</span><b>${inr(s.manualTotal)}</b></div></div></div>
+   <div class="card kpi"><div class="l">Money arrived in business</div><div class="v">${inr(s.validatedTotal + s.manualTotal)}</div><div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:13px"><div style="display:flex;justify-content:space-between;gap:10px"><span class="muted"><span class="dot" style="background:#12B76A"></span>Validated by system</span><b>${inr(s.validatedTotal)}</b></div><div style="display:flex;justify-content:space-between;gap:10px"><span class="muted"><span class="dot" style="background:#7A5AF8"></span>Validated manually</span><b>${inr(s.manualTotal)}</b></div></div></div>
    <div class="card kpi"><div class="l">Awaiting validation</div><div class="v">${inr(s.notValidatedTotal)}</div><div class="muted">not yet validated</div>${s.notValidatedTotal > 0 ? '<a class="btn s p" href="#/statement" style="margin-top:8px">⬆ Upload statement</a>' : ''}</div>
    <div class="card kpi"><div class="l">Activity${s.month === 'all' ? ' overall' : ' in ' + esc(periodName(s.month))}</div><div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;font-size:14px">${[['New orders', s.newOrders], ['Payments (incl. advances)', s.newPayments], ['Total value', inr(s.newPaymentsValue)], ['Average value per payment', inr(s.newPayments ? Math.round(s.newPaymentsValue / s.newPayments) : 0)], ['Average value per order', inr(s.newOrders ? Math.round(s.newOrdersValue / s.newOrders) : 0)]].map(x => `<div style="display:flex;justify-content:space-between;gap:10px"><span class="muted">${x[0]}</span><b>${x[1]}</b></div>`).join('')}</div><button type="button" class="btn s" data-act="split" style="margin-top:10px">${S.split ? 'Hide' : 'By uploader'}</button>${S.split ? `<div style="margin-top:10px;font-size:13px">${(s.byPerson || []).map(x => `<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid var(--line)"><b>${esc(x.name)}</b><span class="muted">${x.orders} order${x.orders === 1 ? '' : 's'} · ${x.payments} payment${x.payments === 1 ? '' : 's'} · ${inr(x.value)}</span></div>`).join('') || '<span class="muted">No activity</span>'}</div>` : ''}</div>
    <div class="card kpi"><div class="l">Received${s.month === 'all' ? ' overall' : ' in ' + esc(periodName(s.month))}</div><div class="v">${inr(s.received)}</div><div class="muted">Online ${inr(s.receivedOnline)} · Cash ${inr(s.receivedCash)}</div></div>
@@ -191,7 +189,7 @@ async function viewDashboard(month) {
    <div style="margin-top:16px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between"><span><span class="dot" style="background:#12B76A"></span>Validated by system</span><b>${inr(s.validatedTotal)}</b></div><div style="display:flex;justify-content:space-between"><span><span class="dot" style="background:#7A5AF8"></span>Validated manually</span><b>${inr(s.manualTotal)}</b></div><div style="display:flex;justify-content:space-between"><span><span class="dot" style="background:#F79009"></span>Awaiting validation</span><b>${inr(s.byStatus.awaiting)}</b></div><div style="display:flex;justify-content:space-between"><span><span class="dot" style="background:#D92D20"></span>Needs your review</span><b>${inr(s.byStatus.flagged)}</b></div></div>
    <div class="muted" style="border-top:1px solid var(--line);margin-top:18px;padding-top:14px;font-size:13px">Cash needs the owner's approval. <a href="#/statement" style="color:var(--acc);font-weight:600">Upload a bank statement</a> to validate the amounts waiting.</div></div></div>`,
     after() {
-      const set = v => { S.month = v; render(); };
+      const set = v => { S.month = v; try { localStorage.setItem('pl_period', v); } catch (e) { /* remembering the choice is a convenience */ } $app.style.opacity = '.45'; $app.style.pointerEvents = 'none'; render(); };
       const ac = document.getElementById('ac'); if (ac) ac.addEventListener('change', e => { S.acct = e.target.value; render(); });
       document.getElementById('pk').addEventListener('change', e => { const k = e.target.value; set(k === 'all' ? 'all' : k === 'year' ? yr : k === 'day' ? new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 7)); });
       const dy = document.getElementById('dy'); if (dy) dy.addEventListener('change', e => { if (e.target.value) set(e.target.value); });
@@ -553,8 +551,13 @@ async function render() {
     api('GET', 'billing').then(r => { const o = S.billing, n = r.billing; S.billing = n; if (!o || o.state !== n.state || o.daysLeft !== n.daysLeft) render(); }).catch(() => { /* the banner is a convenience */ });
   }
   if (S.billing && S.billing.state === 'expired' && S.user.role === 'owner' && !S.subShown && location.hash !== '#/subscribe') { S.subShown = true; return go('#/subscribe'); }
-  if (S.user.role === 'owner' && !S.setupDone) { try { S.setupSteps = await setupSteps(); if (S.setupSteps.every(x => x.done)) S.setupDone = true; } catch (e) { /* banner is a convenience */ } }
+  if (S.lastHash !== location.hash) S.setupAt = 0; // a new screen: re-check the set-up steps
+  if (S.user.role === 'owner' && !S.setupDone && (!S.setupAt || Date.now() - S.setupAt > 60000)) { // set-up banner: refresh in the background so screens do not wait for it
+    S.setupAt = Date.now();
+    setupSteps().then(n => { const o = JSON.stringify((S.setupSteps || []).map(x => x.done)); S.setupSteps = n; if (n.every(x => x.done)) S.setupDone = true; if (o !== JSON.stringify(n.map(x => x.done))) render(); }).catch(() => { /* banner is a convenience */ });
+  }
   if (my !== rid) return;
+  $app.style.opacity = ''; $app.style.pointerEvents = '';
   $app.innerHTML = shell(v.active, v.html);
   if (S.lastHash !== location.hash) { window.scrollTo(0, 0); S.lastHash = location.hash; }
   if (v.after) v.after();
@@ -563,7 +566,7 @@ async function render() {
 }
 // First sign-in for the owner: a short "Set up your business" checklist, shown until the basics are filled in
 async function setupSteps() {
-  const st = (await api('GET', 'settings')).settings, us = (await api('GET', 'users')).users;
+  const [stR, usR] = await Promise.all([api('GET', 'settings'), api('GET', 'users')]), st = stR.settings, us = usR.users;
   const b = st.business || {};
   return [
     { done: !!((b.name || st.businessName) && b.address && b.gstRate && (b.taxId || b.taxNA) && (b.gstRate !== 'GST registered (regular)' || (b.gstMode && b.gstPct !== ''))), t: 'Business details', d: 'Name, address and GST or tax number (they print on invoices)', go: '#/settings' },
