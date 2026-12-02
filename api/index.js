@@ -1521,7 +1521,7 @@ async function route(req, res) {
   if (a === 'summary' && m === 'GET') {
     await authed(req, url, 'manager');
     const rawP = url.searchParams.get('period') || url.searchParams.get('month') || '';
-    const month = /^\d{4}-\d{2}$/.test(rawP) || /^\d{4}$/.test(rawP) || rawP === 'all' ? rawP : new Date().toISOString().slice(0, 7);
+    const month = /^\d{4}-\d{2}(-\d{2})?$/.test(rawP) || /^\d{4}$/.test(rawP) || rawP === 'all' ? rawP : new Date().toISOString().slice(0, 7);
     const orders = await db.all('orders');
     const pays = await db.all('payments');
     const views = orders.map(o => orderView(o, pays));
