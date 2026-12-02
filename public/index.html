@@ -17,7 +17,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.01em}
 h2{margin:0;font-size:16px;font-weight:600}
 .muted{color:var(--muted)}
-.top{background:#fff;border-bottom:1px solid var(--line);padding:0 24px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;min-height:64px}
+.top{background:#fff;border-bottom:1px solid var(--line);padding:0 20px 0 clamp(20px,calc((100vw - 1320px) / 2 + 24px),calc(100vw - 1420px));display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;min-height:64px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:16px}
 .logo{width:30px;height:30px;border-radius:8px;background:var(--acc);display:flex;align-items:center;justify-content:center}
 .nav{display:flex;flex-wrap:wrap;gap:0 14px;flex:1 1 360px;font-weight:500;font-size:14px}
@@ -36,11 +36,11 @@ body:has(.fbfab) main,body:has(.fbfab) #app{padding-bottom:84px}
 .fbfab{font-size:14px;padding:10px 14px}
 .fxhead{background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;border-radius:16px;padding:18px 20px;margin-bottom:16px}
 .fxhead h1,.fxhead .muted{color:#fff}
-@media (min-width:900px) and (max-width:1560px){.nav{gap:0 8px;font-size:14px}.top{gap:4px 8px;padding:0 8px}.nav a.hl{padding:6px 10px}.brand span{font-size:16px}.fxs{gap:5px}.fxs a{font-size:12px;padding:5px 8px}.rt .me{gap:8px}}@media (min-width:900px) and (max-width:1340px){.brand span{display:none}}
+@media (min-width:900px) and (max-width:2400px){.nav{gap:0 8px;font-size:14px}.top{gap:4px 8px}.nav a.hl{padding:6px 10px}.brand span{font-size:16px}.fxs{gap:5px}.fxs a{font-size:12px;padding:5px 8px}.rt .me{gap:8px}}@media (min-width:900px) and (max-width:1560px){.wrap{max-width:none !important;padding:24px 20px !important}.top{padding-left:20px !important}}@media (min-width:900px) and (max-width:1340px){.brand span{display:none}.nav{gap:0 6px;font-size:13.5px}}
 .pill{background:var(--bad);color:#fff;border-radius:10px;padding:1px 7px;font-size:12px;margin-left:4px}
 .me{display:flex;align-items:center;gap:10px}
 .me .av{width:34px;height:34px;border-radius:17px;background:var(--acc2);color:var(--acc);font-weight:600;display:flex;align-items:center;justify-content:center}
-.wrap{max-width:1200px;margin:0 auto;padding:24px;}
+.wrap{max-width:1320px;margin:0 auto;padding:24px;}
 .head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
 .back{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-weight:500;padding:8px 0;min-height:44px;background:none;border:0;cursor:pointer}
 .back:hover{color:var(--acc)}
