@@ -86,6 +86,7 @@ const imgUrl = id => `/api/images/${encodeURIComponent(id)}?t=${encodeURICompone
 
 function logout() { S.setupAt = 0; S.billing = null; S.billingAt = 0; S.subShown = false; S.tok = ''; S.user = null; S.savedAt = ''; S.setupChecked = false; S.setupDone = false; S.setupSteps = null; try { sessionStorage.removeItem('pc_setup_seen'); } catch (e) { /* ignore */ } localStorage.removeItem('pc_tok'); S.add = null; location.hash = '#/login'; render(); }
 const go = h => { location.hash = h; };
+const goReplace = h => { location.replace(h); }; // swaps the current history entry, so Back never returns to a page that only redirects
 function backBtn(fallback) { return `<button class="back" data-act="back" data-fallback="${fallback || '#/'}">${ICON.back}Back</button>`; }
 
 function shell(active, inner) {
@@ -121,7 +122,7 @@ function viewForgot() {
       document.getElementById('rback').addEventListener('click', e => { e.preventDefault(); S.forgot = false; render(); });
       document.getElementById('rf').addEventListener('submit', async e => {
         e.preventDefault(); const err = document.getElementById('rerr'); err.textContent = '';
-        try { const r = await api('POST', 'reset-password', { username: document.getElementById('ru').value, code: document.getElementById('rc').value, password: document.getElementById('rp').value }); S.forgot = false; S.tok = r.token; S.user = r.user; localStorage.setItem('pc_tok', S.tok); go(RANK[S.user.role] >= RANK.manager ? '#/' : '#/home'); render(); } catch (ex) { err.textContent = ex.message; }
+        try { const r = await api('POST', 'reset-password', { username: document.getElementById('ru').value, code: document.getElementById('rc').value, password: document.getElementById('rp').value }); S.forgot = false; S.tok = r.token; S.user = r.user; localStorage.setItem('pc_tok', S.tok); goReplace(RANK[S.user.role] >= RANK.manager ? '#/' : '#/home'); render(); } catch (ex) { err.textContent = ex.message; }
       });
     } };
 }
@@ -152,7 +153,7 @@ function viewLogin() {
             ? await api('POST', 'setup', { name: document.getElementById('nm').value, username: document.getElementById('un').value, password: document.getElementById('pw').value })
             : await api('POST', 'login', { username: document.getElementById('un').value, password: document.getElementById('pw').value });
           S.signup = false; S.tok = r.token; S.user = r.user; localStorage.setItem('pc_tok', S.tok);
-          go(RANK[S.user.role] >= RANK.manager ? '#/' : '#/home'); render();
+          goReplace(RANK[S.user.role] >= RANK.manager ? '#/' : '#/home'); render();
         } catch (ex) { err.textContent = ex.message; }
       });
     } };
@@ -520,8 +521,8 @@ async function render() {
   const [a, b] = parts;
   let v;
   try {
-    if (!a) { if (!mgr) return go('#/home'); v = await viewDashboard(S.month); }
-    else if (a === 'login') { return go(mgr ? '#/' : '#/home'); }
+    if (!a) { if (!mgr) return goReplace('#/home'); v = await viewDashboard(S.month); }
+    else if (a === 'login') { return goReplace(mgr ? '#/' : '#/home'); }
     else if (a === 'home' && !mgr) v = await viewHome();
     else if (a === 'add') v = viewAdd();
     else if (a === 'new-order') v = await viewNewOrder();
@@ -533,7 +534,7 @@ async function render() {
     else if (a === 'box') v = await viewBox();
     else if (a === 'feedback') v = await viewBox('feedback');
     else if (a === 'fix' && b) v = await viewFix(b);
-    else if (!mgr) return go('#/home');
+    else if (!mgr) return goReplace('#/home');
     else if (a === 'orders') v = b ? await viewOrder(b) : await viewOrders();
     else if (a === 'payments') v = await viewPayments();
     else if (a === 'review') v = await viewReview();
@@ -543,7 +544,7 @@ async function render() {
     else if (a === 'team' && owner) v = await viewTeam();
     else if (a === 'settings' && owner) v = await viewSettings();
     else if (a === 'reports' && owner) v = await viewReports();
-    else return go('#/');
+    else return goReplace('#/');
   } catch (ex) { if (my !== rid) return; v = { active: '', html: `<div class="note bad">${esc(ex.message)}</div><p><a class="btn" href="#/">Back to start</a></p>` }; }
   if (my !== rid || !S.user) return;
   if (!S.badgeLoaded) { S.badgeLoaded = true; loadBadges(); }
@@ -551,7 +552,7 @@ async function render() {
     S.billingAt = Date.now();
     api('GET', 'billing').then(r => { const o = S.billing, n = r.billing; S.billing = n; if (!o || o.state !== n.state || o.daysLeft !== n.daysLeft) render(); }).catch(() => { /* the banner is a convenience */ });
   }
-  if (S.billing && S.billing.state === 'expired' && S.user.role === 'owner' && !S.subShown && location.hash !== '#/subscribe') { S.subShown = true; return go('#/subscribe'); }
+  if (S.billing && S.billing.state === 'expired' && S.user.role === 'owner' && !S.subShown && location.hash !== '#/subscribe') { S.subShown = true; return goReplace('#/subscribe'); }
   if (S.lastHash !== location.hash) S.setupAt = 0; // a new screen: re-check the set-up steps
   if (S.user.role === 'owner' && !S.setupDone && (!S.setupAt || Date.now() - S.setupAt > 60000)) { // set-up banner: refresh in the background so screens do not wait for it
     S.setupAt = Date.now();
