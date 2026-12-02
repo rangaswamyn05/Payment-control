@@ -104,7 +104,7 @@ function shell(active, inner) {
   const lnk = ([h, t, hint]) => `<a href="${h}" class="${active === h ? 'on' : ''}${h === '#/box' ? ' hl' : h === '#/feedback' ? ' hl fb' : ''}"${hint ? ` data-tip="${hint}"` : ''}>${h === '#/box' || h === '#/feedback' ? '✨ ' : ''}${t}</a>`;
   const isFx = h => h === '#/box' || h === '#/feedback';
   const nav = items.filter(i => !isFx(i[0])).map(lnk).join(''), fxs = items.filter(i => isFx(i[0])).map(lnk).join('');
-  return `<header class="top"><div class="brand"><div class="logo">${ICON.shield}</div><span>Profitline</span></div><nav class="nav" aria-label="Main">${nav}</nav><div class="rt"><div class="me"><div style="text-align:right"><div style="font-weight:600">${esc(u.name)}</div><div class="muted" style="font-size:12px;text-transform:capitalize">${esc(u.role)} · <a href="#/login" data-act="logout" style="text-decoration:underline">Sign out</a></div></div><div class="av">${esc(u.name[0] || '?')}</div></div><div class="fxs">${fxs}</div></div></header>${!mgr && active !== '#/box' ? '<a href="#/box" class="fbfab" aria-label="Send feedback or escalate an issue">💬 Feedback / Escalate</a>' : ''}${S.health && S.health.db === 'memory' ? '<div class="note warn" style="border-radius:0;text-align:center">Demo storage: data is not saved permanently until the database is connected.</div>' : ''}${trialBanner()}${setupBanner()}<main class="wrap">${inner}</main>`;
+  return `<header class="top"><div class="brand"><div class="logo">${ICON.shield}</div><span>Profitline</span></div><button type="button" class="burger" data-act="menu" aria-label="Menu" aria-expanded="false" aria-controls="mainnav"><i></i><i></i><i></i></button><nav class="nav" id="mainnav" aria-label="Main">${nav}</nav><div class="rt"><div class="me"><div style="text-align:right"><div style="font-weight:600">${esc(u.name)}</div><div class="muted" style="font-size:12px;text-transform:capitalize">${esc(u.role)} · <a href="#/login" data-act="logout" style="text-decoration:underline">Sign out</a></div></div><div class="av">${esc(u.name[0] || '?')}</div></div><div class="fxs">${fxs}</div></div></header>${!mgr && active !== '#/box' ? '<a href="#/box" class="fbfab" aria-label="Send feedback or escalate an issue">💬 Feedback / Escalate</a>' : ''}${S.health && S.health.db === 'memory' ? '<div class="note warn" style="border-radius:0;text-align:center">Demo storage: data is not saved permanently until the database is connected.</div>' : ''}${trialBanner()}${setupBanner()}<main class="wrap">${inner}</main>`;
 }
 
 // ---------- views ----------
@@ -465,6 +465,7 @@ async function viewTeam() {
 
 // ---------- actions ----------
 const ACT = {
+  menu(el) { const h = el.closest('header'); const o = h.classList.toggle('open'); el.setAttribute('aria-expanded', o ? 'true' : 'false'); },
   logout() { logout(); },
   split() { S.split = !S.split; render(); },
   async teamView(el) { const on = el.dataset.on === '1'; try { await api('POST', 'team-view/decide', { userId: el.dataset.id, allow: !on }); toast(on ? 'Team view turned off' : 'Team view allowed'); render(); } catch (ex) { toast(ex.message, true); } },
